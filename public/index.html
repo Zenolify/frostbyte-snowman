@@ -30,23 +30,31 @@
       </section>
       <aside>
         <section class="panel" aria-labelledby="vitals">
-          <h2 id="vitals">Server vitals</h2>
+          <h2 id="vitals">Live server vitals <span class="tag">Measured</span></h2>
+          <p class="hint">Read from the VM every second.</p>
           <dl>
-            <div><dt>CPU stress</dt><dd id="cpu">—</dd></div>
-            <div><dt>Disk fullness</dt><dd id="disk">—</dd></div>
+            <div><dt>CPU load</dt><dd id="cpu">—</dd></div>
+            <div><dt>Disk used</dt><dd id="disk">—</dd></div>
             <div><dt id="age-label">Server age</dt><dd id="age">—</dd></div>
           </dl>
           <p class="recovery" id="recovery" role="status">Checking diary jobs…</p>
         </section>
         <section class="panel" aria-labelledby="recovery-demo">
-          <h2 id="recovery-demo">Recovery demo</h2>
+          <h2 id="recovery-demo">Recovery demo <span class="tag sim">Simulation</span></h2>
+          <p class="hint">A fixed CPU trace drives three queued reports. The live vitals above keep updating.</p>
+          <ol class="steps" id="demo-steps" aria-label="Demo progress">
+            <li data-step="queued">Queued</li>
+            <li data-step="paused">Paused</li>
+            <li data-step="running">Resumed</li>
+            <li data-step="finished">Finished</li>
+          </ol>
           <dl>
             <div><dt>Simulated CPU</dt><dd id="demo-cpu">—</dd></div>
             <div><dt>Queued</dt><dd id="demo-queued">0</dd></div>
             <div><dt>Completed</dt><dd id="demo-completed">0</dd></div>
           </dl>
           <p class="recovery" id="demo-status" role="status">Ready to queue three reports.</p>
-          <ul class="demo-results" id="demo-results"></ul>
+          <ul class="demo-results slots" id="demo-results" aria-label="Reports"></ul>
           <button id="demo" class="secondary" type="button" disabled>Simulate an overload</button>
         </section>
         <section class="panel" aria-labelledby="diary">

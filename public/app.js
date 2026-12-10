@@ -1,9 +1,12 @@
+import { renderSlots, renderSteps } from '/demo-view.js';
+
 const byId = (id) => document.getElementById(id);
 const globe = byId('globe');
 const snowman = byId('snowman');
 const poke = byId('poke');
 const demo = byId('demo');
 const demoResults = byId('demo-results');
+const demoSteps = byId('demo-steps');
 const notes = byId('notes');
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 const moods = {
@@ -15,7 +18,6 @@ const moods = {
 let liveState;
 let startingDemo = false;
 let demoError = '';
-let displayedResults = '';
 let latestNote;
 let connected = false;
 let pokeReply = '';
@@ -36,7 +38,7 @@ function render() {
   const [title, speech] = moods[mood];
   globe.dataset.mood = mood;
   byId('connection').textContent = connected ? 'Live from the server' : 'Reconnecting';
-  byId('mood').textContent = mood !== vitals.mood ? `${title} (demo)` : title;
+  byId('mood').textContent = mood !== vitals.mood ? `${title} (simulated)` : title;
   byId('speech').textContent = Date.now() < pokeUntil ? pokeReply : speech;
   byId('cpu').textContent = vitals.cpuPercent === null ? 'Unavailable' : `${vitals.cpuPercent}%`;
   byId('disk').textContent = `${vitals.diskPercent}%`;
@@ -62,8 +64,8 @@ function renderDemo(run) {
   const messages = {
     ready: 'Ready to queue three reports.',
     queued: 'Three reports queued.',
-    paused: 'Worker paused. Reports are still queued.',
-    running: 'CPU cooled down. Worker resumed.',
+    paused: 'Simulated CPU is high. Worker paused with all reports still queued.',
+    running: 'Simulated CPU cooled down. Worker resumed and is working through the queue.',
     finished: 'All three reports finished.',
   };
   demo.disabled = startingDemo || run.active || !connected;
@@ -71,16 +73,10 @@ function renderDemo(run) {
   byId('demo-queued').textContent = run.queued;
   byId('demo-completed').textContent = run.completed.length;
   const status = byId('demo-status');
-  const message = demoError || messages[run.status];
+  const message = demoError || messages[run.status] || '';
   if (status.textContent !== message) status.textContent = message;
-  const results = JSON.stringify(run.completed);
-  if (results === displayedResults) return;
-  displayedResults = results;
-  demoResults.replaceChildren(...run.completed.map(({ job, result }) => {
-    const item = document.createElement('li');
-    item.textContent = `${job}: ${result}`;
-    return item;
-  }));
+  renderSteps(demoSteps, run.status);
+  renderSlots(demoResults, run);
 }
 
 async function statePoll() {

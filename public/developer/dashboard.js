@@ -1,10 +1,26 @@
+import { renderSlots, renderSteps } from '/demo-view.js';
+
 const byId = (id) => document.getElementById(id);
 const start = byId('start-demo');
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 const demoStates = {
-  ready: 'Ready', queued: 'Three reports queued', paused: 'Worker paused',
-  running: 'Worker resumed', finished: 'All three reports finished',
+  ready: 'Ready',
+  queued: 'Three reports queued',
+  paused: 'Worker paused. Reports are still queued.',
+  running: 'Worker resumed. Working through the queue.',
+  finished: 'All three reports finished',
 };
+const sourceLabels = { demo: 'Simulation', 'live CPU': 'Live VM', storage: 'Storage', diary: 'Diary' };
+const recapStates = {
+  disabled: ['Not configured', 'The cloud recap is off. The local demo and recovery run without it.'],
+  ready: ['Ready', 'A recap is requested after the next recovery.'],
+  queued: ['Queued', 'Waiting to send aggregate results to Trigger.dev.'],
+  running: ['Running', 'Trigger.dev is writing the recap.'],
+  completed: ['Completed', 'The run finished without a summary.'],
+  failed: ['Failed', 'The recap run did not finish. The VM and queue above are unaffected.'],
+  unavailable: ['Unavailable', 'The recap could not be confirmed. The VM and queue above are unaffected.'],
+};
+const recapSources = { live: 'Live VM recovery', simulation: 'Simulation' };
 let starting = false;
 let renderedEvents = '';
 
@@ -23,13 +39,28 @@ function renderTimeline(events) {
     const time = document.createElement('time');
     const label = document.createElement('strong');
     const detail = document.createElement('p');
+    item.dataset.source = event.source;
     time.dateTime = event.time;
-    time.textContent = `${timeFormat.format(new Date(event.time))} · ${event.source}`;
+    time.textContent = `${timeFormat.format(new Date(event.time))} · ${sourceLabels[event.source] ?? event.source}`;
     label.textContent = event.title;
     detail.textContent = event.detail;
     item.append(time, label, detail);
     return item;
   }));
+}
+
+// The recap is optional, so the panel stays hidden when an older API does not send `trigger`.
+function renderRecap(trigger) {
+  const panel = byId('recap');
+  panel.hidden = !trigger;
+  if (!trigger) return;
+  const [label, fallback] = recapStates[trigger.status] ?? ['Unknown', ''];
+  panel.dataset.status = trigger.status;
+  show('recap-status', label);
+  show('recap-source', recapSources[trigger.source] ?? '—');
+  show('recap-run', trigger.runId ?? '—');
+  const summary = typeof trigger.summary === 'string' && trigger.summary ? trigger.summary : '';
+  show('recap-text', summary || trigger.message || fallback);
 }
 
 async function request(path, method = 'GET') {
@@ -50,12 +81,16 @@ async function refresh() {
     show('demo-cpu', demo.cpuPercent === null ? '—' : `${demo.cpuPercent}%`);
     show('queued', String(demo.queued));
     show('completed', String(demo.completed.length));
-    show('demo-state', demoStates[demo.status]);
+    show('demo-state', demoStates[demo.status] ?? '');
+    renderSteps(byId('demo-steps'), demo.status);
+    renderSlots(byId('demo-results'), demo);
     start.disabled = starting || demo.active;
     byId('download').hidden = !state.reportAvailable;
     renderTimeline(events);
+    renderRecap(state.trigger);
   } catch {
-    show('connection', 'Reconnecting');
+    // Keep the last readings on screen while retrying.
+    show('connection', 'Reconnecting. Showing the last readings.');
     start.disabled = true;
   }
 }

@@ -21,13 +21,14 @@
     <div class="layout">
       <section class="panel" aria-labelledby="timeline-heading">
         <h2 id="timeline-heading">Recovery timeline</h2>
+        <p class="hint">Newest first. Each event is labelled as live VM, simulation, storage or diary.</p>
         <p id="empty-timeline">Waiting for the first event.</p>
         <ol id="timeline" class="timeline" aria-label="Recovery events"></ol>
       </section>
 
       <aside>
         <section class="panel" aria-labelledby="live-heading">
-          <h2 id="live-heading">Live server</h2>
+          <h2 id="live-heading">Live server <span class="tag">Measured</span></h2>
           <dl>
             <div><dt>CPU load</dt><dd id="cpu">—</dd></div>
             <div><dt>Disk used</dt><dd id="disk">—</dd></div>
@@ -36,17 +37,34 @@
           <p id="live-action" class="recovery" role="status">Checking the diary worker…</p>
         </section>
         <section class="panel" aria-labelledby="demo-heading">
-          <h2 id="demo-heading">Recovery demo</h2>
+          <h2 id="demo-heading">Recovery demo <span class="tag sim">Simulation</span></h2>
+          <p class="hint">A fixed CPU trace and an isolated queue. It never changes the live worker.</p>
+          <ol class="steps" id="demo-steps" aria-label="Demo progress">
+            <li data-step="queued">Queued</li>
+            <li data-step="paused">Paused</li>
+            <li data-step="running">Resumed</li>
+            <li data-step="finished">Finished</li>
+          </ol>
           <dl>
             <div><dt>Simulated CPU</dt><dd id="demo-cpu">—</dd></div>
             <div><dt>Queued</dt><dd id="queued">0</dd></div>
             <div><dt>Completed</dt><dd id="completed">0</dd></div>
           </dl>
           <p id="demo-state" class="recovery" role="status">Ready</p>
+          <ul class="slots" id="demo-results" aria-label="Reports"></ul>
           <div class="dashboard-actions">
             <button id="start-demo" type="button" disabled>Run simulation</button>
             <a id="download" href="/api/diagnostic-report" download="frostbyte-recovery.json" hidden>Download report</a>
           </div>
+        </section>
+        <section class="panel recap" id="recap" aria-labelledby="recap-heading" data-status="disabled" hidden>
+          <h2 id="recap-heading">Cloud recap <span class="tag">Trigger.dev</span></h2>
+          <dl>
+            <div><dt>Status</dt><dd id="recap-status">—</dd></div>
+            <div><dt>Source</dt><dd id="recap-source">—</dd></div>
+            <div><dt>Run ID</dt><dd id="recap-run">—</dd></div>
+          </dl>
+          <p id="recap-text" class="recovery recap-text" role="status">Checking the recap service…</p>
         </section>
       </aside>
     </div>

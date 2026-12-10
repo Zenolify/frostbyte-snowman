@@ -7,6 +7,8 @@
   --line: #3b4d71;
   --muted: #bdc9de;
   --ice: #bae8f8;
+  --amber: #ffdb9e;
+  --text: #f7f2ed;
   --mono: ui-monospace, Consolas, monospace;
 }
 * { box-sizing: border-box; }
@@ -59,6 +61,26 @@ time { display: block; color: var(--muted); font: 0.75rem var(--mono); }
 .timeline li strong { display: block; margin-top: 0.3rem; }
 .timeline li p, #empty-timeline { color: var(--muted); margin: 0.25rem 0 0; }
 .dashboard-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.85rem; margin-top: 0.9rem; }
+.tag { display: inline-block; margin-left: 0.4rem; padding: 0.1rem 0.5rem; border: 1px solid var(--ice); border-radius: 999px; color: var(--ice); font: 700 0.68rem var(--mono); letter-spacing: 0.04em; text-transform: uppercase; vertical-align: middle; }
+.tag.sim { color: var(--amber); border-color: var(--amber); }
+.hint { margin: 0; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem; margin: 0.85rem 0 0.35rem; }
+.steps li { margin: 0; padding: 0.45rem 0 0; border-top: 4px solid var(--line); color: var(--muted); font-size: 0.74rem; font-weight: 700; }
+.steps li[data-state="done"] { border-top-color: var(--ice); color: var(--ice); }
+.steps li[data-state="done"]::before { content: "✓ "; }
+.steps li[data-state="current"] { border-top-color: var(--amber); color: var(--amber); }
+.slots { margin: 0.6rem 0 0; padding: 0; list-style: none; }
+.slots li { display: flex; justify-content: space-between; gap: 0.6rem; color: var(--muted); }
+.slots li span:last-child { font-family: var(--mono); text-align: right; }
+.slots li[data-state="done"] { color: var(--text); }
+.slots li[data-state="done"] span:last-child { color: var(--ice); }
+.slots li[data-state="paused"] span:last-child, .slots li[data-state="running"] span:last-child { color: var(--amber); }
+.timeline li[data-source="demo"] time { color: var(--amber); }
+.recap { border-left: 4px solid var(--line); }
+.recap[data-status="completed"] { border-left-color: var(--ice); }
+.recap[data-status="failed"], .recap[data-status="unavailable"] { border-left-color: var(--amber); }
+.recap-text { overflow-wrap: anywhere; }
+#recap-run { font-size: 0.75rem; overflow-wrap: anywhere; }
 @keyframes shake { 0%, 100% { transform: translate(-3px, 0.45rem); } 50% { transform: translate(3px, 0.45rem); } }
 @keyframes bounce { 0%, 100% { transform: translateY(0.45rem); } 40% { transform: translateY(-0.6rem); } }
 @media (max-width: 700px) {
