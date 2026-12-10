@@ -68,6 +68,8 @@ def main():
     with ThreadingHTTPServer((args.host, args.port), partial(Handler, pet=pet)) as server:
         threading.Thread(target=pet.sample_loop, daemon=True).start()
         threading.Thread(target=pet.note_loop, args=(args.note_interval,), daemon=True).start()
+        if pet.trigger.key:
+            threading.Thread(target=pet.trigger.run_loop, daemon=True).start()
         print(f'Frostbyte is listening at http://{args.host}:{server.server_port}', flush=True)
         try:
             server.serve_forever()

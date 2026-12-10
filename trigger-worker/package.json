@@ -1,0 +1,9 @@
+{
+  "name": "frostbyte-trigger-worker",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": { "@trigger.dev/sdk": "4.9.4" },
+  "scripts": { "dev": "trigger.dev dev", "deploy": "trigger.dev deploy" },
+  "devDependencies": { "trigger.dev": "4.9.4" }
+}

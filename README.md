@@ -1,6 +1,10 @@
 # Frostbyte
 
-A pixel-art snowman with a real server for a heart. CPU usage changes its mood, disk fullness crowds its snowbank, and server uptime is its age. Tap **Poke Frostbyte** to make it bounce.
+Frostbyte is a server health dashboard with a pixel-art snowman as its status indicator. It reads CPU load, disk usage and uptime from its host. Under sustained CPU load it pauses new diary jobs and resumes after the host cools down. Its developer dashboard shows what happened and lets you demonstrate the same recovery policy with a labelled simulation.
+
+The Python app runs on an exe.dev Linux VM. When configured, Trigger.dev runs a background task that turns recovery results into a short recap. The live readings, dashboard and local demo run with Python alone.
+
+See the [frontend handoff](docs/frontend-handoff.md) for the browser API and demo flow, and the [sponsor setup](docs/sponsor-setup.md) for the VM and background worker.
 
 ## Run locally
 

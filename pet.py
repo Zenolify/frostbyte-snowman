@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from diagnostics import ReportCache
+from trigger_recovery import TriggerRecovery
 
 
 def read_cpu():
@@ -183,6 +184,7 @@ class Pet:
         self.notes_path = data_dir / 'notes.json'
         self.lock = threading.Lock()
         self.stop = threading.Event()
+        self.trigger = TriggerRecovery(self.stop)
         self.vitals, self.previous_cpu = sample_vitals(data_dir, None)
         self.recovery = Recovery()
         self.demo = RecoveryDemo()
@@ -239,6 +241,7 @@ class Pet:
                 'vitals': self.vitals.copy(), 'recovery': self.recovery.snapshot(),
                 'demo': self.demo.snapshot(), 'events': list(self.events),
                 'diarySource': self.diary_source, 'reportAvailable': report_available,
+                'trigger': self.trigger.snapshot(),
             }
 
     def latest_report(self):
@@ -260,6 +263,7 @@ class Pet:
             self.record_event('demo', 'Report worker resumed', 'Three cool CPU samples. The worker started processing its queue.')
         elif after['status'] == 'finished':
             self.record_event('demo', 'All three reports finished', 'The worker completed the original queue after recovering.')
+            self.trigger.enqueue('simulation', after['completed'])
             if vitals['diskPercent'] < 90:
                 try:
                     self.cache.save({'source': 'simulation', 'reports': after['completed']})
@@ -302,6 +306,12 @@ class Pet:
                 transition = self.recovery.update(vitals['cpuPercent'])
                 if transition:
                     self.record_event('live CPU', f'Diary work {transition}', self.recovery.message)
+                if transition == 'resumed':
+                    self.trigger.enqueue('live', [
+                        {'job': 'CPU at recovery', 'result': f"{vitals['cpuPercent']}%"},
+                        {'job': 'Disk usage', 'result': f"{vitals['diskPercent']}%"},
+                        {'job': 'Diary worker', 'result': 'Resumed after three cool samples'},
+                    ])
                 self.advance_demo(vitals)
                 self.check_storage()
 
