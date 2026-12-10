@@ -3,6 +3,7 @@ const globe = byId('globe');
 const snowman = byId('snowman');
 const poke = byId('poke');
 const demo = byId('demo');
+const demoResults = byId('demo-results');
 const notes = byId('notes');
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 const moods = {
@@ -12,7 +13,9 @@ const moods = {
   hungry: ['Crowded', 'The snowbank is getting full. I could use some free space.'],
 };
 let liveState;
-let simulated;
+let startingDemo = false;
+let demoError = '';
+let displayedResults = '';
 let latestNote;
 let connected = false;
 let pokeReply = '';
@@ -28,12 +31,12 @@ function ageLabel(seconds) {
 
 function render() {
   if (!liveState) return;
-  const state = simulated ?? liveState;
-  const { vitals, recovery } = state;
-  const [title, speech] = moods[vitals.mood];
-  globe.dataset.mood = vitals.mood;
-  byId('connection').textContent = simulated ? 'Simulation running' : connected ? 'Live from the server' : 'Reconnecting';
-  byId('mood').textContent = title;
+  const { vitals, recovery, demo: run } = liveState;
+  const mood = run.active && run.cpuPercent >= 80 ? 'melting' : vitals.mood;
+  const [title, speech] = moods[mood];
+  globe.dataset.mood = mood;
+  byId('connection').textContent = connected ? 'Live from the server' : 'Reconnecting';
+  byId('mood').textContent = mood !== vitals.mood ? `${title} (demo)` : title;
   byId('speech').textContent = Date.now() < pokeUntil ? pokeReply : speech;
   byId('cpu').textContent = vitals.cpuPercent === null ? 'Unavailable' : `${vitals.cpuPercent}%`;
   byId('disk').textContent = `${vitals.diskPercent}%`;
@@ -41,7 +44,7 @@ function render() {
   byId('age').textContent = ageLabel(vitals.uptimeSeconds);
   byId('recovery').textContent = recovery.message;
   poke.disabled = !connected;
-  demo.disabled = Boolean(simulated) || !connected;
+  renderDemo(run);
 
   if (liveState.notes[0]?.time === latestNote) return;
   latestNote = liveState.notes[0]?.time;
@@ -51,6 +54,31 @@ function render() {
     time.dateTime = entry.time;
     time.textContent = clock.format(new Date(entry.time));
     item.append(time, entry.text);
+    return item;
+  }));
+}
+
+function renderDemo(run) {
+  const messages = {
+    ready: 'Ready to queue three reports.',
+    queued: 'Three reports queued.',
+    paused: 'Worker paused. Reports are still queued.',
+    running: 'CPU cooled down. Worker resumed.',
+    finished: 'All three reports finished.',
+  };
+  demo.disabled = startingDemo || run.active || !connected;
+  byId('demo-cpu').textContent = run.cpuPercent === null ? '—' : `${run.cpuPercent}%`;
+  byId('demo-queued').textContent = run.queued;
+  byId('demo-completed').textContent = run.completed.length;
+  const status = byId('demo-status');
+  const message = demoError || messages[run.status];
+  if (status.textContent !== message) status.textContent = message;
+  const results = JSON.stringify(run.completed);
+  if (results === displayedResults) return;
+  displayedResults = results;
+  demoResults.replaceChildren(...run.completed.map(({ job, result }) => {
+    const item = document.createElement('li');
+    item.textContent = `${job}: ${result}`;
     return item;
   }));
 }
@@ -86,18 +114,20 @@ poke.addEventListener('click', async () => {
   render();
 });
 
-demo.addEventListener('click', () => {
-  const vitals = liveState.vitals;
-  const simulate = (mood, cpuPercent, message) => {
-    simulated = { vitals: { ...vitals, mood, cpuPercent }, recovery: { message } };
+demo.addEventListener('click', async () => {
+  startingDemo = true;
+  demoError = '';
+  render();
+  try {
+    const response = await fetch('/api/demo', { method: 'POST', signal: AbortSignal.timeout(4000) });
+    if (!response.ok) throw new Error('Could not start the recovery demo');
+    liveState.demo = await response.json();
+  } catch {
+    demoError = 'Could not start the recovery demo. Try again.';
+  } finally {
+    startingDemo = false;
     render();
-  };
-  simulate('melting', 94, 'Simulation · diary jobs paused.');
-  setTimeout(() => simulate('cozy', 24, 'Simulation · cooled down and resumed the diary.'), 3600);
-  setTimeout(() => {
-    simulated = undefined;
-    render();
-  }, 6500);
+  }
 });
 
 statePoll();

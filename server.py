@@ -38,8 +38,11 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        if urlsplit(self.path).path == '/api/poke':
+        path = urlsplit(self.path).path
+        if path == '/api/poke':
             self.send_json({'pokes': self.pet.poke()})
+        elif path == '/api/demo':
+            self.send_json(self.pet.start_demo())
         else:
             self.send_json({'error': 'Unknown API route'}, 404)
 

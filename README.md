@@ -16,7 +16,13 @@ Open <http://127.0.0.1:8000>. On Windows, use `py -3 server.py` if `python3` is 
 
 Frostbyte writes a short diary entry every minute. Its five most recent entries are stored in `.data/notes.json`. Use `--note-interval 10` to shorten the wait during a demo.
 
-When CPU is at or above 80% for two consecutive samples, Frostbyte pauses new diary jobs. It resumes after three samples at or below 55%. The **Try a simulated CPU spike** button shows the transitions without changing the server's workload or live state. The live panel shows what the server is actually doing.
+When CPU is at or above 80% for two consecutive samples, Frostbyte pauses new diary jobs. It resumes after three samples at or below 55%. The two thresholds prevent the worker from repeatedly stopping and starting when load hovers around the limit.
+
+Click **Simulate an overload** to queue three reports on the server. A fixed CPU trace drives a separate instance of the same recovery policy. The reports stay queued during the pause, then run and display their results. The live panel continues showing measured host vitals throughout the demo.
+
+### Add a new automatic fix
+
+Define one symptom, one recovery action and one check that tells you it worked. Start with actions the app already owns. For example, if the diary provider fails, use the built-in note and record that the fallback was used. If storage is high, show an alert and identify the app's own cache or temporary files. A future cleanup can limit itself to a known cache directory and verify free space afterwards.
 
 ## Run on exe.dev
 

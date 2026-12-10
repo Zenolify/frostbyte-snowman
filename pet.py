@@ -63,6 +63,59 @@ class Recovery:
         return {'resting': self.resting, 'message': self.message}
 
 
+class RecoveryDemo:
+    """Run a fixed, isolated report queue through the live recovery policy."""
+
+    def __init__(self):
+        self.recovery = Recovery()
+        self.pending = deque()
+        self.completed = []
+        self.samples = []
+
+    def start(self):
+        if self.pending:
+            return
+        self.recovery = Recovery()
+        self.pending.extend(('Peak simulated CPU', 'Live disk usage', 'Live uptime'))
+        self.completed.clear()
+        self.samples.clear()
+
+    def advance(self, vitals):
+        if not self.pending:
+            return
+        cpu = 94 if len(self.samples) < 5 else 25
+        self.samples.append(cpu)
+        self.recovery.update(cpu)
+        # Leave the batch queued long enough for the overload policy to engage.
+        if len(self.samples) == 1 or self.recovery.resting:
+            return
+
+        job = self.pending.popleft()
+        match job:
+            case 'Peak simulated CPU':
+                result = f'{max(self.samples)}%'
+            case 'Live disk usage':
+                result = f"{vitals['diskPercent']}%"
+            case 'Live uptime':
+                result = f"{vitals['uptimeSeconds']} seconds ({vitals['uptimeSource']})"
+        self.completed.append({'job': job, 'result': result})
+
+    def snapshot(self):
+        if self.recovery.resting:
+            status = 'paused'
+        elif self.pending:
+            status = 'running' if self.completed else 'queued'
+        else:
+            status = 'finished' if self.completed else 'ready'
+        return {
+            'active': bool(self.pending),
+            'status': status,
+            'cpuPercent': self.samples[-1] if self.samples else None,
+            'queued': len(self.pending),
+            'completed': list(self.completed),
+        }
+
+
 def mood_for(cpu, disk):
     if cpu is not None and cpu >= 80:
         return 'melting'
@@ -127,6 +180,7 @@ class Pet:
         self.stop = threading.Event()
         self.vitals, self.previous_cpu = sample_vitals(data_dir, None)
         self.recovery = Recovery()
+        self.demo = RecoveryDemo()
         self.notes = deque(self.load_notes(), maxlen=5)
         if not self.notes:
             self.notes.appendleft(self.note_entry('I just woke up inside a snow globe. Is this thing on?'))
@@ -150,7 +204,13 @@ class Pet:
             return {
                 'vitals': self.vitals.copy(), 'notes': list(self.notes), 'pokes': self.pokes,
                 'recovery': self.recovery.snapshot(),
+                'demo': self.demo.snapshot(),
             }
+
+    def start_demo(self):
+        with self.lock:
+            self.demo.start()
+            return self.demo.snapshot()
 
     def poke(self):
         with self.lock:
@@ -163,6 +223,7 @@ class Pet:
             with self.lock:
                 self.vitals = vitals
                 self.recovery.update(vitals['cpuPercent'])
+                self.demo.advance(vitals)
 
     def note_loop(self, interval):
         while not self.stop.wait(interval):

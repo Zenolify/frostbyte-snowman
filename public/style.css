@@ -48,7 +48,7 @@ dl div { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.
 dt { color: var(--muted); }
 dd { margin: 0; font: 0.9rem var(--mono); text-align: right; }
 .recovery, li { font-size: 0.89rem; }
-ol { margin: 0; padding: 0; list-style: none; }
+ol, .demo-results { margin: 0; padding: 0; list-style: none; }
 li { padding-top: 0.6rem; line-height: 1.5; }
 li + li { margin-top: 0.65rem; border-top: 1px solid var(--line); }
 time { display: block; color: var(--muted); font: 0.75rem var(--mono); }

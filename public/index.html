@@ -34,7 +34,17 @@
             <div><dt id="age-label">Server age</dt><dd id="age">—</dd></div>
           </dl>
           <p class="recovery" id="recovery" role="status">Checking diary jobs…</p>
-          <button id="demo" class="secondary" type="button" disabled>Try a simulated CPU spike</button>
+        </section>
+        <section class="panel" aria-labelledby="recovery-demo">
+          <h2 id="recovery-demo">Recovery demo</h2>
+          <dl>
+            <div><dt>Simulated CPU</dt><dd id="demo-cpu">—</dd></div>
+            <div><dt>Queued</dt><dd id="demo-queued">0</dd></div>
+            <div><dt>Completed</dt><dd id="demo-completed">0</dd></div>
+          </dl>
+          <p class="recovery" id="demo-status" role="status">Ready to queue three reports.</p>
+          <ul class="demo-results" id="demo-results"></ul>
+          <button id="demo" class="secondary" type="button" disabled>Simulate an overload</button>
         </section>
         <section class="panel" aria-labelledby="diary">
           <h2 id="diary">Snow diary</h2>
