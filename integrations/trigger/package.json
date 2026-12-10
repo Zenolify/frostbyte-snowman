@@ -1,0 +1,8 @@
+{
+  "name": "frostbyte-diary-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {"dev": "trigger.dev dev", "deploy": "trigger.dev deploy", "check": "tsc --noEmit"},
+  "dependencies": {"@trigger.dev/sdk": "4.9.6"},
+  "devDependencies": {"trigger.dev": "4.9.6", "typescript": "~5.9.3", "@types/node": "^22.0.0"}
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=Frostbyte snowman server station
+
+[Service]
+Type=simple
+WorkingDirectory=%h/frostbyte-snowman
+EnvironmentFile=%h/.config/frostbyte/station.env
+ExecStart=/usr/bin/python3 server.py
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

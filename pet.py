@@ -49,10 +49,10 @@ class Recovery:
         self.cool_samples = 0
         self.message = 'Diary jobs active.'
 
-    def update(self, cpu):
+    def update(self, cpu, auto=True):
         self.hot_samples = self.hot_samples + 1 if cpu is not None and cpu >= 80 else 0
         self.cool_samples = self.cool_samples + 1 if cpu is not None and cpu <= 55 else 0
-        if not self.resting and self.hot_samples >= 2:
+        if auto and not self.resting and self.hot_samples >= 2:
             self.resting = True
             self.message = 'Resting. Diary jobs paused while CPU load is high.'
         elif self.resting and self.cool_samples >= 3:
@@ -169,13 +169,15 @@ class Pet:
             state = self.snapshot()
             if state['recovery']['resting']:
                 continue
-            note = self.note_entry(write_note(state['vitals']))
-            with self.lock:
-                self.notes.appendleft(note)
-                notes = list(self.notes)
+            self.record_note(write_note(state['vitals']))
+
+    def record_note(self, text):
+        note = self.note_entry(text)
+        with self.lock:
+            self.notes.appendleft(note)
             temporary = self.notes_path.with_suffix('.tmp')
             try:
-                temporary.write_text(json.dumps(notes), encoding='utf-8')
+                temporary.write_text(json.dumps(list(self.notes)), encoding='utf-8')
                 temporary.replace(self.notes_path)
             except OSError:
                 # The in-memory diary keeps working if the disk is full.

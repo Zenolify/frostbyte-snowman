@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111719"><meta name="description" content="Meet Frostbyte, a pixel snowman who watches over your server.">
+<title>Frostbyte · Snow Station</title><link rel="icon" href="mark.svg"><link rel="stylesheet" href="station.css">
+</head>
+<body>
+<header><div class="frame nav"><a href="#overview" class="brand"><img src="mark.svg" alt="">Frostbyte<span class="brand-slash">/</span><span class="station-name">Snow Station</span></a><nav aria-label="Main navigation"><a href="#overview" id="nav-overview">Overview</a><a href="#log" id="nav-log">Field log</a></nav><time class="hud-clock" id="clock">--:-- UTC</time></div></header>
+<main class="frame">
+<section id="overview" aria-labelledby="overview-title">
+<div class="headline"><div><div class="eyebrow"><span class="dash"></span>STATION CONTROL</div><h1 id="overview-title">Station overview<span>.</span></h1><p>One little snowman keeping an eye on your server.</p></div><span id="source" class="source">Connecting</span></div>
+<div class="primary">
+<section class="panel habitat" aria-labelledby="pet-heading">
+<div class="panel-head"><h2 id="pet-heading"><i data-icon="pet"></i>Pet habitat</h2><span class="tag" id="mood">Waking up</span></div>
+<div class="scene"><canvas id="land" aria-label="Frostbyte in a snowy pine forest under a winter moon" role="img"></canvas><span class="viewfinder">HABITAT CAM</span><span class="corn tl"></span><span class="corn tr"></span><span class="corn bl"></span><span class="corn br"></span></div>
+<div class="pet-line"><div><h3>Frostbyte</h3><p id="pet-message" aria-live="polite">Checking the weather inside the server…</p></div><button id="poke" class="secondary"><i data-icon="heart"></i>Pet</button></div>
+</section>
+<section class="panel vitals"><div class="panel-head"><h2><i data-icon="pulse"></i>Server vitals</h2><span id="cadence" class="caption">2s interval</span></div>
+<div id="vitals"></div><div class="host"><i data-icon="server"></i><span id="host">Awaiting telemetry</span></div></section>
+</div>
+<div class="secondary-grid">
+<section class="panel repair"><div class="panel-head"><h2><i data-icon="wrench"></i>Repair bay</h2><button id="toggle" class="toggle" role="switch" aria-checked="false" disabled><span class="switch"></span>Auto-fix</button></div>
+<div class="repair-inner"><strong id="diagnosis">Checking station</strong><p id="remedy">Waiting for the first sample.</p><div class="actions"><button id="fix" class="primary-btn" disabled><i data-icon="wrench"></i>Fix me</button><a class="secondary secondary-link" id="demo-link" href="?demo=1" hidden>Try demo</a><button id="heat" class="secondary" hidden><i data-icon="bolt"></i>Simulate spike</button></div><div class="feedback" id="feedback" role="status"></div></div></section>
+<section class="panel recent"><div class="panel-head"><h2><i data-icon="log"></i>Recent activity</h2><a href="#log" class="text-link">View log</a></div><ol id="recent-list" class="events"></ol></section>
+</div>
+</section>
+<section id="log" hidden aria-labelledby="log-heading">
+<div class="headline"><div><div class="eyebrow"><span class="dash"></span>STATION CONTROL</div><h1 id="log-heading">Field log<span>.</span></h1><p>Diary entries, repair decisions and station events.</p></div></div>
+<section class="panel"><div class="panel-head"><h2><i data-icon="log"></i>Station events</h2><label class="filter">Show <select id="filter"><option value="all">All events</option><option value="repair">Repairs</option><option value="diary">Diary</option><option value="system">System</option></select></label></div><ol id="all-events" class="events full"></ol></section>
+</section>
+<footer><span><span class="footer-star">✳</span> Frostbyte Snow Station</span><a id="globe-link" href="/index.html" hidden>Original snow globe</a><span>All times UTC</span></footer>
+</main>
+<dialog id="auth"><form id="auth-form"><h2>Station operator key</h2><p>Enter the key configured on this VM to use its repair controls.</p><label>Operator key<input id="operator-key" type="password" autocomplete="off" required></label><div class="actions"><button class="primary-btn" type="submit">Unlock controls</button><button class="secondary" formnovalidate type="button" id="cancel">Cancel</button></div></form></dialog>
+<script type="module" src="app.js"></script>
+</body></html>
