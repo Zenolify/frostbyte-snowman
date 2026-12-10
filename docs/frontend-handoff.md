@@ -13,6 +13,8 @@ The frontend work lives under `public/`. Start the backend with `python3 server.
 | `POST /api/demo` | Starts one shared simulation. Returns the current `demo` object. Poll to see it progress. |
 | `POST /api/poke` | Increments the pet count and returns `{ "pokes": 1 }` on the first poke. |
 | `GET /api/diagnostic-report` | JSON download for the most recent cached demo report. Show the link while `reportAvailable` is true. |
+| `POST /api/diagnosis` | Queues the optional diagnosis on a private VM. Include `X-Frostbyte-Action: 1`. Poll `GET /api/diagnostics` for `diagnosis.status`, `runId`, `summary`, `engine` and `action`. |
+| `POST /api/diagnosis/apply?run=<runId>` | Applies the current expired-report cleanup recommendation when `diagnosis.action` is `clean_expired_reports`. Include the same header. |
 
 ### Live readings and demonstration
 

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from diagnostics import ReportCache
+from diagnostics import ReportCache, top_cpu_processes
 from trigger_recovery import TriggerRecovery
 
 
@@ -246,7 +246,43 @@ class Pet:
                 'demo': self.demo.snapshot(), 'events': list(self.events),
                 'diarySource': self.diary_source, 'reportAvailable': report_available,
                 'trigger': self.trigger.snapshot(),
+                'diagnosis': self.trigger.diagnosis_snapshot(),
             }
+
+    def start_diagnosis(self):
+        return self.trigger.enqueue_diagnosis(self.diagnosis_evidence)
+
+    def diagnosis_evidence(self):
+        with self.lock:
+            try:
+                expired = self.cache.count_expired()
+            except OSError:
+                expired = 0
+            evidence = {
+                'vitals': self.vitals.copy(),
+                'recovery': self.recovery.snapshot(),
+                'simulation': self.demo.snapshot(),
+                'recentEvents': [
+                    {key: event[key] for key in ('source', 'title')}
+                    for event in list(self.events)[:8]
+                ],
+                'diarySource': self.diary_source,
+                'expiredReportCount': expired,
+            }
+        evidence['topCpuProcesses'] = top_cpu_processes()
+        return evidence
+
+    def apply_diagnosis_cleanup(self, run_id):
+        with self.lock:
+            if not self.trigger.claim_cleanup(run_id):
+                return {'message': 'There is no current cleanup recommendation.'}, 409
+            try:
+                removed = self.cache.purge_expired()
+            except OSError:
+                return {'message': 'Could not clean the report cache.'}, 503
+            message = f'Removed {removed} expired report files.' if removed else 'No expired report files remained.'
+            self.record_event('storage', 'Approved cache cleanup', message)
+            return {'message': message}, 200
 
     def latest_report(self):
         with self.lock:

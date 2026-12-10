@@ -35,6 +35,17 @@
           </dl>
           <p id="live-action" class="recovery" role="status">Checking the diary worker…</p>
         </section>
+        <section class="panel" id="diagnosis-panel" aria-labelledby="diagnosis-heading" hidden>
+          <h2 id="diagnosis-heading">AI diagnosis</h2>
+          <p id="diagnosis-status" role="status">Ready</p>
+          <p id="diagnosis-summary" hidden></p>
+          <p id="diagnosis-run" hidden></p>
+          <div class="dashboard-actions">
+            <button id="start-diagnosis" type="button" disabled>Diagnose issue</button>
+            <button id="apply-cleanup" type="button" hidden>Clear expired reports</button>
+          </div>
+          <p id="diagnosis-feedback" role="status" hidden></p>
+        </section>
         <section class="panel" aria-labelledby="demo-heading">
           <h2 id="demo-heading">Recovery demo</h2>
           <dl>

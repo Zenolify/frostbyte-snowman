@@ -143,6 +143,52 @@ class PetTests(unittest.TestCase):
             self.assertEqual(unrelated.read_text(encoding='utf-8'), 'keep')
             self.assertTrue(any(event['title'] == 'Expired reports removed' for event in pet.diagnostics()['events']))
 
+    def test_diagnosis_uses_a_distinct_state_and_requires_approval_for_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            'TRIGGER_SECRET_KEY': 'test-key', 'FROSTBYTE_DIAGNOSIS': '1',
+        }):
+            pet = Pet(Path(directory))
+            pet.vitals['diskPercent'] = 93
+            self.assertTrue(pet.cache.save({'reports': []}))
+            expired = next(pet.cache.path.iterdir())
+            old = time.time() - REPORT_LIFETIME - 60
+            os.utime(expired, (old, old))
+            self.assertTrue(pet.cache.save({'reports': []}))
+            # Saving also purges old reports, so add an expired file after that.
+            expired.write_text('{"reports": []}', encoding='utf-8')
+            os.utime(expired, (old, old))
+            self.assertEqual(len(pet.cache.reports()), 2)
+
+            diagnosis, code = pet.start_diagnosis()
+            self.assertEqual((diagnosis['status'], code), ('queued', 202))
+            self.assertEqual(pet.start_diagnosis(), (diagnosis, code))
+            self.assertEqual(pet.apply_diagnosis_cleanup('run_agent')[1], 409)
+
+            def request(path, data=None):
+                if data:
+                    self.assertEqual(data['payload']['source'], 'diagnosis')
+                    self.assertEqual(data['payload']['evidence']['expiredReportCount'], 1)
+                    return {'id': 'run_agent'}
+                pet.stop.set()
+                return {'status': 'COMPLETED', 'output': {
+                    'engine': 'ai', 'summary': 'Disk usage is high.', 'action': 'clean_expired_reports',
+                }}
+
+            with patch.object(pet.trigger, 'request', side_effect=request), \
+                    patch.object(pet.stop, 'wait', return_value=False), patch('pet.top_cpu_processes', return_value=[]):
+                pet.trigger.run_loop()
+
+            state = pet.diagnostics()
+            self.assertEqual(state['trigger']['status'], 'ready')
+            self.assertEqual(state['diagnosis']['engine'], 'ai')
+            self.assertEqual(state['diagnosis']['runId'], 'run_agent')
+            self.assertTrue(expired.exists())
+            self.assertEqual(pet.apply_diagnosis_cleanup('wrong-run')[1], 409)
+            self.assertEqual(pet.apply_diagnosis_cleanup('run_agent')[1], 200)
+            self.assertEqual(pet.apply_diagnosis_cleanup('run_agent')[1], 409)
+            self.assertFalse(expired.exists())
+            self.assertEqual(len(pet.cache.reports()), 1)
+
     def test_diary_failure_writes_a_fallback_note_and_records_it(self):
         with tempfile.TemporaryDirectory() as directory:
             pet = Pet(Path(directory))

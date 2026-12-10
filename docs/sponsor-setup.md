@@ -61,3 +61,9 @@ If Trigger.dev requires card verification for a production deployment, you can r
 The task runs after live CPU recovery when the backend is configured. The optional `FROSTBYTE_TRIGGER_DEMO=1` also permits the first completed simulation per server process to submit a cloud recap. Repeated audience clicks can still run the local demonstration. Submit one cloud report at a time. Each cloud response is bounded by a polling deadline and the local recovery loop stays independent.
 
 See the [Trigger.dev quick start](https://trigger.dev/docs/quick-start), [task trigger API](https://trigger.dev/docs/management/tasks/trigger), and [run retrieval API](https://trigger.dev/docs/management/runs/retrieve).
+
+## AI diagnosis on a private VM
+
+Set `FROSTBYTE_DIAGNOSIS=1` in the Frostbyte service environment and restart the service. Keep the exe.dev proxy private while diagnosis is enabled. The **Diagnose issue** button reuses the existing Trigger.dev task and scoped key. The development worker on the VM uses the attached exe.dev model gateway. The optional `FROSTBYTE_AGENT_MODEL`, `FROSTBYTE_AGENT_BASE_URL` and `FROSTBYTE_AGENT_API_KEY` settings belong to the Trigger.dev worker environment.
+
+The agent reads aggregate measurements, recent Frostbyte event titles, and up to five sanitized process names with their lifetime CPU averages. If the model is unavailable, the dashboard labels the rules-based result. A proposed cache cleanup needs a separate click and uses the same expired-report cleanup as Frostbyte's storage recovery.

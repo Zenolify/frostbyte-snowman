@@ -5,7 +5,7 @@ import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from pet import Pet
 
@@ -43,11 +43,22 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        path = urlsplit(self.path).path
+        target = urlsplit(self.path)
+        path = target.path
         if path == '/api/poke':
             self.send_json({'pokes': self.pet.poke()})
         elif path == '/api/demo':
             self.send_json(self.pet.start_demo())
+        elif path in {'/api/diagnosis', '/api/diagnosis/apply'}:
+            if self.headers.get('X-Frostbyte-Action') != '1':
+                self.send_json({'message': 'Open the Frostbyte developer dashboard to use this action.'}, 403)
+                return
+            if path == '/api/diagnosis':
+                payload, status = self.pet.start_diagnosis()
+            else:
+                run_id = parse_qs(target.query).get('run', [''])[0]
+                payload, status = self.pet.apply_diagnosis_cleanup(run_id)
+            self.send_json(payload, status)
         else:
             self.send_json({'error': 'Unknown API route'}, 404)
 
