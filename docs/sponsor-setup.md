@@ -54,6 +54,10 @@ On the default VM, Shelley can help verify the run. Point it at the Git checkout
 
 4. On `/developer/`, click **Run simulation**. After the three reports finish, look for **Recovery recap started** and **Recovery recap completed** in the recovery timeline. Match the run ID to the run in Trigger.dev. The same status, ID and summary are available in `GET /api/diagnostics`.
 
+### Development demo
+
+If Trigger.dev requires card verification for a production deployment, you can run the worker on the same exe.dev VM with `npm run dev` from `trigger-worker/`. Use the same project reference and authorize the CLI when prompted. Wait for **Local worker ready** and leave the worker running during the demo. Use a Development API key from that project in the Frostbyte service rather than a Production key. Trigger.dev records the runs, and the development worker on the VM executes the recap.
+
 The task runs after live CPU recovery when the backend is configured. The optional `FROSTBYTE_TRIGGER_DEMO=1` also permits the first completed simulation per server process to submit a cloud recap. Repeated audience clicks can still run the local demonstration. Submit one cloud report at a time. Each cloud response is bounded by a polling deadline and the local recovery loop stays independent.
 
 See the [Trigger.dev quick start](https://trigger.dev/docs/quick-start), [task trigger API](https://trigger.dev/docs/management/tasks/trigger), and [run retrieval API](https://trigger.dev/docs/management/runs/retrieve).
