@@ -110,6 +110,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .simulated button:hover:not(:disabled) { background: #8a3c04; border-color: #8a3c04; }
 .simulated > button { margin-top: 1.1rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.1rem; }
+.guest-entry { max-width: 28rem; text-align: center; }
+.guest-entry .dome { width: min(65%, 12rem); margin: 0 auto 1.75rem; --sky-a: #14214d; --sky-b: #3b5ea6; }
+.guest-entry > p { margin-top: 0.7rem; color: var(--ink-soft); }
+.guest-entry .actions { justify-content: center; }
+.entry-button { display: inline-block; padding: 0.65rem 1.15rem; border-radius: 0.5rem; background: var(--ink); color: #f3f8fb; font-weight: 700; text-decoration: none; }
+.entry-button:hover { background: #22306a; }
 
 /* Readouts: label over value over gauge */
 .vitals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0 0; }

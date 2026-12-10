@@ -39,7 +39,7 @@ function setGauge(id, percent, label) {
 
 function setConnection(isConnected) {
   const element = byId('connection');
-  element.textContent = isConnected ? 'Live from the server' : 'Reconnecting';
+  element.textContent = isConnected ? (liveState?.guest ? 'Guest demo' : 'Live from the server') : 'Reconnecting';
   element.dataset.state = isConnected ? 'live' : 'retry';
 }
 
@@ -51,11 +51,16 @@ function render() {
   globe.dataset.mood = mood;
   byId('measured').dataset.mood = vitals.mood;
   setConnection(connected);
+  if (liveState.guest) {
+    byId('vitals').textContent = 'Sample server';
+    byId('vitals-hint').textContent = 'These readings are for the guest demo.';
+  }
   byId('mood').textContent = mood !== vitals.mood ? `${title} (simulated)` : title;
   byId('speech').textContent = Date.now() < pokeUntil ? pokeReply : speech;
   setGauge('cpu', vitals.cpuPercent, vitals.cpuPercent === null ? 'Unavailable' : `${vitals.cpuPercent}%`);
   setGauge('disk', vitals.diskPercent, `${vitals.diskPercent}%`);
-  byId('age-label').textContent = vitals.uptimeSource === 'server' ? 'Server age' : 'App age';
+  const ageLabels = { server: 'Server age', app: 'App age', sample: 'Sample uptime' };
+  byId('age-label').textContent = ageLabels[vitals.uptimeSource] ?? 'App age';
   byId('age').textContent = ageLabel(vitals.uptimeSeconds);
   byId('recovery').textContent = recovery.message;
   poke.disabled = !connected;

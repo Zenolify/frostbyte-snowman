@@ -67,3 +67,17 @@ See the [Trigger.dev quick start](https://trigger.dev/docs/quick-start), [task t
 Set `FROSTBYTE_DIAGNOSIS=1` in the Frostbyte service environment and restart the service. Keep the exe.dev proxy private while diagnosis is enabled. The **Diagnose issue** button reuses the existing Trigger.dev task and scoped key. The development worker on the VM uses the attached exe.dev model gateway. The optional `FROSTBYTE_AGENT_MODEL`, `FROSTBYTE_AGENT_BASE_URL` and `FROSTBYTE_AGENT_API_KEY` settings belong to the Trigger.dev worker environment.
 
 The agent reads aggregate measurements, recent Frostbyte event titles, and up to five sanitized process names with their lifetime CPU averages. If the model is unavailable, the dashboard labels the rules-based result. A proposed cache cleanup needs a separate click and uses the same expired-report cleanup as Frostbyte's storage recovery.
+
+## Account-free guest demo
+
+Run the guest demo as its own service on port 8001. It uses sample readings, a separate report cache, and the existing recovery simulation. The owner service is on port 8000.
+
+```bash
+mkdir -p "$HOME/.config/frostbyte"
+printf 'FROSTBYTE_OWNER_URL=https://<vm-name>.exe.xyz:8000/developer/\n' > "$HOME/.config/frostbyte/guest"
+install -Dm644 deploy/frostbyte-guest.service "$HOME/.config/systemd/user/frostbyte-guest.service"
+systemctl --user daemon-reload
+systemctl --user enable --now frostbyte-guest
+```
+
+Point the public web proxy at **8001** before enabling public access. Use the authenticated alternate port for the owner dashboard. For a Cloudflare-managed subdomain, create a DNS-only CNAME to the VM's `.exe.xyz` hostname and register the subdomain with exe.dev. See [exe.dev custom domains](https://exe.dev/docs/cnames).

@@ -72,17 +72,19 @@ class Recovery:
 class RecoveryDemo:
     """Run a fixed, isolated report queue through the live recovery policy."""
 
-    def __init__(self):
+    def __init__(self, *, guest=False):
         self.recovery = Recovery()
         self.pending = deque()
         self.completed = []
         self.samples = []
+        self.disk_report = 'Sample disk usage' if guest else 'Live disk usage'
+        self.uptime_report = 'Sample uptime' if guest else 'Live uptime'
 
     def start(self):
         if self.pending:
             return
         self.recovery = Recovery()
-        self.pending.extend(('Peak simulated CPU', 'Live disk usage', 'Live uptime'))
+        self.pending.extend(('Peak simulated CPU', self.disk_report, self.uptime_report))
         self.completed.clear()
         self.samples.clear()
 
@@ -97,13 +99,12 @@ class RecoveryDemo:
             return
 
         job = self.pending.popleft()
-        match job:
-            case 'Peak simulated CPU':
-                result = f'{max(self.samples)}%'
-            case 'Live disk usage':
-                result = f"{vitals['diskPercent']}%"
-            case 'Live uptime':
-                result = f"{vitals['uptimeSeconds']} seconds ({vitals['uptimeSource']})"
+        if job == 'Peak simulated CPU':
+            result = f'{max(self.samples)}%'
+        elif job == self.disk_report:
+            result = f"{vitals['diskPercent']}%"
+        else:
+            result = f"{vitals['uptimeSeconds']} seconds ({vitals['uptimeSource']})"
         self.completed.append({'job': job, 'result': result})
 
     def snapshot(self):
@@ -178,21 +179,29 @@ def write_note(vitals):
 
 
 class Pet:
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, *, guest=False):
         data_dir.mkdir(parents=True, exist_ok=True)
         self.data_dir = data_dir
+        self.guest = guest
         self.notes_path = data_dir / 'notes.json'
         self.lock = threading.Lock()
         self.stop = threading.Event()
-        self.trigger = TriggerRecovery(self.stop, self.record_trigger_event)
-        self.vitals, self.previous_cpu = sample_vitals(data_dir, None)
+        self.trigger = TriggerRecovery(self.stop, self.record_trigger_event, enabled=not guest)
+        if guest:
+            self.vitals = {'cpuPercent': 18, 'diskPercent': 32, 'uptimeSeconds': 7200,
+                           'uptimeSource': 'sample', 'mood': 'cozy'}
+            self.previous_cpu = None
+        else:
+            self.vitals, self.previous_cpu = sample_vitals(data_dir, None)
         self.recovery = Recovery()
-        self.demo = RecoveryDemo()
+        if guest:
+            self.recovery.message = 'The guest demo uses sample readings.'
+        self.demo = RecoveryDemo(guest=guest)
         self.events = deque(maxlen=25)
         self.cache = ReportCache(data_dir / 'reports')
         self.last_storage_check = None
-        self.diary_source = 'waiting'
-        self.notes = deque(self.load_notes(), maxlen=5)
+        self.diary_source = 'sample' if guest else 'waiting'
+        self.notes = deque(() if guest else self.load_notes(), maxlen=5)
         if not self.notes:
             self.notes.appendleft(self.note_entry('I just woke up inside a snow globe. Is this thing on?'))
         self.pokes = 0
@@ -213,6 +222,7 @@ class Pet:
     def snapshot(self):
         with self.lock:
             return {
+                'guest': self.guest,
                 'vitals': self.vitals.copy(), 'notes': list(self.notes), 'pokes': self.pokes,
                 'recovery': self.recovery.snapshot(),
                 'demo': self.demo.snapshot(),
@@ -241,13 +251,16 @@ class Pet:
                 report_available = self.cache.latest() is not None
             except OSError:
                 report_available = False
-            return {
+            state = {
+                'guest': self.guest,
                 'vitals': self.vitals.copy(), 'recovery': self.recovery.snapshot(),
                 'demo': self.demo.snapshot(), 'events': list(self.events),
                 'diarySource': self.diary_source, 'reportAvailable': report_available,
-                'trigger': self.trigger.snapshot(),
-                'diagnosis': self.trigger.diagnosis_snapshot(),
             }
+            if not self.guest:
+                state['trigger'] = self.trigger.snapshot()
+                state['diagnosis'] = self.trigger.diagnosis_snapshot()
+            return state
 
     def start_diagnosis(self):
         return self.trigger.enqueue_diagnosis(self.diagnosis_evidence)
@@ -341,6 +354,11 @@ class Pet:
             return self.pokes
 
     def sample_loop(self):
+        if self.guest:
+            while not self.stop.wait(1):
+                with self.lock:
+                    self.advance_demo(self.vitals)
+            return
         while not self.stop.wait(1):
             vitals, self.previous_cpu = sample_vitals(self.data_dir, self.previous_cpu)
             with self.lock:

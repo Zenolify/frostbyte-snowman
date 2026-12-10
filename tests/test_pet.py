@@ -40,6 +40,30 @@ class PetTests(unittest.TestCase):
             self.assertEqual(pet.poke(), 1)
             self.assertEqual(pet.snapshot()['pokes'], 1)
 
+    def test_guest_uses_sample_data_and_ignores_owner_credentials(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            'TRIGGER_SECRET_KEY': 'owner-key', 'FROSTBYTE_DIAGNOSIS': '1',
+            'FROSTBYTE_TRIGGER_DEMO': '1',
+        }):
+            data_dir = Path(directory)
+            (data_dir / 'notes.json').write_text('[{"time":"now","text":"private diary"}]', encoding='utf-8')
+            with patch('pet.sample_vitals', side_effect=AssertionError('Guest must not sample the VM')):
+                pet = Pet(data_dir, guest=True)
+            state = pet.snapshot()
+            self.assertTrue(state['guest'])
+            self.assertEqual(state['vitals']['uptimeSource'], 'sample')
+            self.assertNotIn('private diary', str(state['notes']))
+            self.assertFalse(pet.trigger.key)
+            self.assertNotIn('diagnosis', pet.diagnostics())
+            self.assertNotIn('trigger', pet.diagnostics())
+            pet.start_demo()
+            for _ in range(10):
+                pet.advance_demo(pet.vitals)
+            self.assertEqual([report['job'] for report in pet.latest_report()['reports']], [
+                'Peak simulated CPU', 'Sample disk usage', 'Sample uptime',
+            ])
+            self.assertTrue(pet.trigger.work.empty())
+
     def test_demo_pauses_then_completes_the_same_three_jobs(self):
         with tempfile.TemporaryDirectory() as directory:
             pet = Pet(Path(directory))

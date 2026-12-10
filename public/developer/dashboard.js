@@ -41,8 +41,8 @@ function setGauge(id, percent, label) {
   byId(id).style.setProperty('--v', percent === null ? '0%' : `${Math.max(0, Math.min(100, percent))}%`);
 }
 
-function setConnection(isConnected) {
-  show('connection', isConnected ? 'Live from the server' : 'Reconnecting. Showing the last readings.');
+function setConnection(isConnected, guest = false) {
+  show('connection', isConnected ? (guest ? 'Guest demo' : 'Live from the server') : 'Reconnecting. Showing the last readings.');
   byId('connection').dataset.state = isConnected ? 'live' : 'retry';
 }
 
@@ -113,8 +113,12 @@ function renderDiagnosis(diagnosis) {
 async function refresh() {
   try {
     const state = await request('/api/diagnostics');
-    const { vitals, recovery, demo, events, diagnosis, trigger } = state;
-    setConnection(true);
+    const { vitals, recovery, demo, events, diagnosis, trigger, guest } = state;
+    setConnection(true, guest);
+    if (guest) {
+      show('live-heading', 'Sample server');
+      byId('home-link').href = '/demo/';
+    }
     byId('measured').dataset.mood = vitals.mood;
     setGauge('cpu', vitals.cpuPercent, vitals.cpuPercent === null ? 'Unavailable' : `${vitals.cpuPercent}%`);
     setGauge('disk', vitals.diskPercent, `${vitals.diskPercent}%`);

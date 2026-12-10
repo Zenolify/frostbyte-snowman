@@ -16,10 +16,10 @@ FAILED = {'CANCELED', 'FAILED', 'CRASHED', 'INTERRUPTED', 'SYSTEM_FAILURE', 'EXP
 
 
 class TriggerRecovery:
-    def __init__(self, stop, record_event):
+    def __init__(self, stop, record_event, *, enabled=True):
         self.stop = stop
         self.record_event = record_event
-        self.key = os.environ.get('TRIGGER_SECRET_KEY', '').strip()
+        self.key = os.environ.get('TRIGGER_SECRET_KEY', '').strip() if enabled else ''
         self.allow_demo = os.environ.get('FROSTBYTE_TRIGGER_DEMO') == '1'
         self.diagnosis_enabled = bool(self.key) and os.environ.get('FROSTBYTE_DIAGNOSIS') == '1'
         self.demo_sent = False

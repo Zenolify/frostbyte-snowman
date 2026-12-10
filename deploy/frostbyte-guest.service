@@ -1,0 +1,13 @@
+[Unit]
+Description=Frostbyte guest recovery demo
+After=network.target
+
+[Service]
+WorkingDirectory=%h/frostbyte-snowman
+EnvironmentFile=-%h/.config/frostbyte/guest
+ExecStart=/usr/bin/python3 server.py --host 0.0.0.0 --port 8001 --guest
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=default.target
