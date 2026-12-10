@@ -1,4 +1,4 @@
-import {stationMode} from './config.js';
+import {stationMode, hasVM} from './config.js';
 import {DemoStation} from './demo.js';
 import {createHabitat} from './habitat.js';
 
@@ -22,6 +22,9 @@ for(const [key,label,color] of metrics) {
   row.innerHTML='<span class="metric-label">'+icon(key)+label+'</span><svg class="chart" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><span class="metric-value">—</span>';
   row.id='row-'+key;$('vitals').append(row);
 }
+$('globe-link').hidden=!hasVM;
+$('demo-link').hidden=!hasVM;
+if (stationMode==='demo') { $('demo-link').textContent='Live station'; $('demo-link').href=location.pathname; }
 const habitat=createHabitat($('land'));
 const demo=stationMode==='demo'?new DemoStation():null;
 let state=null,key='',pending=null,busy=false,reading=false,offline=false,petUntil=0,lastLog='';
@@ -55,11 +58,11 @@ function formatUptime(s) {
 function drawVitals(hist) {
   for(const [key] of metrics){
     const row=$('row-'+key),v=row.querySelector('.metric-value');
-    if(!hist.length){v.textContent='—';row.querySelector('path[fill="none"]').setAttribute('d','');continue;}
+    if(!hist.length||hist.at(-1)[key]==null){v.textContent='—';row.querySelector('path[fill="none"]').setAttribute('d','');continue;}
     const m=hist.at(-1);
     const [n,u]=key==='uptime'?formatUptime(m[key]):[String(Math.round(m[key])),'%'];
     const small=document.createElement('small');small.textContent=u;v.replaceChildren(n,small);
-    const points=hist.slice(-45),values=points.map(p=>p[key]);
+    const points=hist.slice(-45),values=points.map(p=>p[key]).filter(Number.isFinite);
     const min=Math.min(...values),max=Math.max(...values);
     const scale=key==='uptime'?Math.max(max-min,1):Math.max(20,max-min+4);
     const path=values.map((x,i)=>(i?'L':'M')+(i*100/Math.max(1,values.length-1)).toFixed(1)+' '+(key==='uptime'?24-(x-min)/scale*20:13-((x-(min+max)/2)/scale)*22).toFixed(1)).join(' ');
@@ -71,18 +74,19 @@ function render() {
   const stale=offline||(!demo&&m&&Date.now()-Date.parse(m.at)>10000);
   const valid=Boolean(m&&!stale);
   const hot=valid&&(m.cpu>=80||state.paused);
-  const storage=valid&&m.disk>=90,memory=valid&&m.ram>=90;
-  const mood=!valid?'Waiting':hot?'Melting':storage||memory?'Uneasy':'Cozy';
+  const storage=valid&&m.disk>=85,memory=valid&&m.ram>=90;
+  const mood=!valid?'Waiting':hot?'Melting':storage?'Crowded':memory?'Uneasy':m.cpu>=45?'Busy':'Cozy';
   $('mood').textContent=mood;$('mood').classList.toggle('warn',mood!=='Cozy');
   habitat.setMood(hot?'hot':'cozy');
   $('source').textContent=demo?'Demo mode':stale?'Connection lost':'Live station';
   $('cadence').textContent=stale?'Telemetry stale':'2s interval';
   $('host').textContent=state?.host??'Awaiting telemetry';
-  if(Date.now()>petUntil)$('pet-message').textContent=!valid?'Waiting for fresh telemetry.':state.paused?'“Taking a breather while the server cools.”':hot?'“Phew. Is it getting warm in here?”':storage?'“The disk is getting a little crowded.”':memory?'“There’s not much memory to spare.”':'“Nice and frosty. Just how I like it.”';
+  if(Date.now()>petUntil)$('pet-message').textContent=!valid?'Waiting for fresh telemetry.':state.paused?'“Taking a breather while the server cools.”':hot?'“Phew. Is it getting warm in here?”':storage?'“The disk is getting a little crowded.”':memory?'“There’s not much memory to spare.”':mood==='Busy'?'“My little snow brain is working hard.”':'“Nice and frosty. Just how I like it.”';
   $('diagnosis').textContent=!valid?'Waiting for telemetry':state.paused?'Diary paused · monitoring recovery':hot?'High CPU detected':storage?'Disk space is running low':memory?'Memory use is high':'All systems comfortable';
-  $('remedy').textContent=!valid?'The next healthy sample will refresh the station.':state.paused?'Diary work resumes after three readings at or below 55% CPU.':hot?'Three readings at or above 80% CPU qualify for a diary pause.':storage||memory?'Review the affected resource on the VM. Auto-fix handles sustained CPU load.':'Frostbyte can pause diary jobs when CPU stays high.';
+  $('remedy').textContent=!valid?'The next healthy sample will refresh the station.':state.paused?'Diary work resumes after three readings at or below 55% CPU.':hot?'Two readings at or above 80% CPU qualify for a diary pause.':storage||memory?'Review the affected resource on the VM. Auto-fix handles sustained CPU load.':'Frostbyte can pause diary jobs when CPU stays high.';
   $('toggle').setAttribute('aria-checked',String(!!state?.auto));$('toggle').disabled=!valid||busy;
   $('fix').disabled=!valid||busy;$('heat').hidden=!demo;$('heat').disabled=!!demo&&(demo.heat>0||demo.paused);
+  $('row-uptime').querySelector('.metric-label').lastChild.textContent=m?.uptimeSource==='app'?'App age':'Uptime';
   drawVitals(stale?[]:hist);logs();
 }
 async function refresh(){
@@ -111,7 +115,15 @@ async function action(name){
   finally{busy=false;render();}
 }
 $('toggle').onclick=()=>action(state.auto?'auto-off':'auto-on');$('fix').onclick=()=>action('fix');$('heat').onclick=()=>action('heat');
-$('poke').onclick=()=>{petUntil=Date.now()+4200;habitat.poke();$('pet-message').textContent='“A snow hug! That made my day.”';};
+$('poke').onclick=async()=>{
+  petUntil=Date.now()+4200;habitat.poke();
+  if(demo){$('pet-message').textContent='“A snow hug! That made my day.”';return;}
+  try {
+    const r=await fetch('/api/poke',{method:'POST',signal:AbortSignal.timeout(4000)});
+    if(!r.ok)throw Error();
+    const {pokes}=await r.json();$('pet-message').textContent='“Brr! You rang?” · '+pokes+' shared '+(pokes===1?'poke':'pokes');
+  }catch{$('pet-message').textContent='Frostbyte didn’t feel that. Try again in a moment.';}
+};
 $('cancel').onclick=()=>$('auth').close();
 $('auth').addEventListener('close',()=>{$('operator-key').value='';pending=null;});
 $('auth-form').onsubmit=e=>{e.preventDefault();const next=pending;key=$('operator-key').value.trim();$('auth').close();if(key&&next)action(next);};

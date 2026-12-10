@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151d33">
+  <title>Frostbyte</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div><h1>Frostbyte</h1><p>A little snowman with a server for a heart.</p><a href="/station/" style="color:inherit">Station dashboard</a></div>
+      <p class="connection" id="connection" role="status">Connecting</p>
+    </header>
+    <div class="layout">
+      <section class="globe" id="globe" data-mood="cozy" aria-labelledby="mood">
+        <div class="stage">
+          <div class="snowbank" aria-hidden="true"></div>
+          <img id="snowman" src="/snowman.png" alt="Pixel-art snowman in a red scarf and top hat" width="256" height="256">
+        </div>
+        <div class="pet-controls">
+          <div><h2 id="mood">Waking up</h2><p id="speech" aria-live="polite">Waiting for the server’s first reading.</p></div>
+          <button id="poke" type="button" disabled>Poke Frostbyte</button>
+        </div>
+      </section>
+      <aside>
+        <section class="panel" aria-labelledby="vitals">
+          <h2 id="vitals">Server vitals</h2>
+          <dl>
+            <div><dt>CPU stress</dt><dd id="cpu">—</dd></div>
+            <div><dt>Disk fullness</dt><dd id="disk">—</dd></div>
+            <div><dt id="age-label">Server age</dt><dd id="age">—</dd></div>
+          </dl>
+          <p class="recovery" id="recovery" role="status">Checking diary jobs…</p>
+          <button id="demo" class="secondary" type="button" disabled>Try a simulated CPU spike</button>
+        </section>
+        <section class="panel" aria-labelledby="diary">
+          <h2 id="diary">Snow diary</h2>
+          <ol id="notes" reversed><li>Waiting for a note…</li></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

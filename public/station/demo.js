@@ -36,7 +36,7 @@ export class DemoStation {
       this.paused = false;
       this.heat = 0;
       this.add('repair','Diary resumed','Three cool readings. The diary is running again.');
-    } else if (this.high >= 3 && this.auto && !this.paused) this.pause('Automatic repair');
+    } else if (this.high >= 2 && this.auto && !this.paused) this.pause('Automatic repair');
     if (!this.paused && Math.floor(now/60000) !== Math.floor(Date.parse(prev.at)/60000))
       this.add('diary','Diary entry saved','Frostbyte recorded the latest sample.');
   }
@@ -54,7 +54,7 @@ export class DemoStation {
     }
     if (name === 'fix') {
       if (this.paused) return 'Diary already paused; watching recovery.';
-      if (this.high < 3) return this.high ? 'Checking for three high readings.' : 'No repair needed.';
+      if (this.high < 2) return this.high ? 'Checking for two high readings.' : 'No repair needed.';
       this.pause('Manual repair');
       return 'Diary paused.';
     }

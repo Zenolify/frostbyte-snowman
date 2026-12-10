@@ -60,60 +60,19 @@ function scenery() {
   for(let i=0;i<122;i++) { c.fillStyle=i%3?'#afc9d1':'#edf0df';c.fillRect(Math.floor(rand()*W),118+Math.floor(rand()*36),1+Math.floor(rand()*4),1); }
   return base;
 }
-const colors={X:'#203341',S:'#9abfca',I:'#c8e0df',W:'#eef2df',L:'#fff9dc',C:'#eeae92',N:'#e88d42',O:'#bb683b',K:'#293440',A:'#b6414c',R:'#ea6661',P:'#fe9b83',T:'#274b56',M:'#7da8ad',B:'#855540',D:'#5b4140',H:'#547f83'};
-const sprite=[
-'             LLLL             ',
-'            LWWWWI            ',
-'            IWWWWI            ',
-'          XXXXXXXX            ',
-'         XARRRRRRAX           ',
-'        XARRPRRARRAX          ',
-'        XARRPRRARRAX          ',
-'       XARRRPRRARRRAX         ',
-'      XAAAAARRAAAAAAX         ',
-'      XPRRPRRRPRRRRAX         ',
-'       XXXXXXXXXXXXX          ',
-'        XIXLWWWWWISX          ',
-'       XILLLWWWWWWISX         ',
-'       XLLLKWWWWKWWIX         ',
-'       XWWKKWWWWKKWIX         ',
-'       XIWCWWNNNNWCIX         ',
-'        XIWWWONWWISX          ',
-'        XSIWKWKWWISX          ',
-'   BD    XSIWWWWISX     B D   ',
-' D  BD  XAAAAARRAAAX   BBD    ',
-'  DBBD XRRPRRRPRRRRAX BD      ',
-'    DBBXARRRRAAARRAAXBD       ',
-'      BXXIWWWISXRRAXBD        ',
-'       XILWWWWWXRRAX          ',
-'      XILLLWWWWXRPAX          ',
-'     XILLLLWWKKWXARX          ',
-'     XILLLWWWKKWXAAX          ',
-'    XSILLLWWWWWWWISX          ',
-'    XSILLWWWWWWWWIISX         ',
-'    XSIWWWWWWKKWWIISX         ',
-'    XSIWWWWWWKKWWISXX         ',
-'     XSIIWWWWWWWISSX          ',
-'      XSSIIIIIISSSX           ',
-'       XXSSSSSSSXX            ',
-'         XXXXXXX              '];
 export function createHabitat(canvas) {
   canvas.width=W;canvas.height=H;
   const c=canvas.getContext('2d'), bg=scenery();
+  const sprite = new Image(); sprite.src = new URL('../snowman.png', import.meta.url);
+  c.imageSmoothingEnabled=false;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let state='cozy',pokeUntil=0,frame=0;
   function draw(t) {
     c.drawImage(bg,0,0);
     c.fillStyle='#a2bfc8';c.fillRect(155,129,49,3);c.fillRect(162,132,33,2);
     const lift=!reduced.matches && t<pokeUntil? Math.floor(6*Math.abs(Math.sin((pokeUntil-t)/150))):0;
-    const squat=state==='hot'?1.68:2;
-    const baseY=131-lift-Math.ceil(sprite.length*squat);
-    sprite.forEach((row,y)=>[...row].forEach((p,x)=>{
-      if(!colors[p])return;
-      c.fillStyle=colors[p];
-      if(state==='hot' && y===17 && (x===12||x===14)) c.fillStyle=colors.W;
-      c.fillRect(151+x*2,baseY+Math.floor(y*squat),2,Math.ceil(squat));
-    }));
+    const height=state==='hot'?61:76;
+    if(sprite.complete && sprite.naturalWidth) c.drawImage(sprite,141,133-lift-height,78,height);
     if(state==='hot') {
       c.fillStyle='#6eaaba';c.fillRect(194,93,2,4);c.fillRect(193,96,4,2);
       c.fillStyle='#608491';c.fillRect(202,99,2,4);

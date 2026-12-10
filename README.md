@@ -2,28 +2,34 @@
 
 A pixel-art snowman with a real server for a heart.
 
-Frostbyte lives on a Linux VM. Its dashboard shows CPU, memory, root disk usage and uptime every two seconds. Pet the snowman, inspect its diary, or watch it melt and recover as CPU usage changes.
+Frostbyte lives on a Linux VM. Its dashboard shows CPU, memory, disk usage and uptime every two seconds. Pet the snowman, inspect its diary, or watch it melt and recover as CPU usage changes.
 
 ## Try the dashboard
 
 The [private interactive preview](https://frostbyte-snow-station.dualgrain2.chatgpt.site) runs on sample data. On your own VM, open the root URL for real telemetry or add `?demo=1` to rehearse in the browser. Demo controls never contact the server.
 
-1. Click **Simulate spike** with **Auto-fix** on. Frostbyte melts. After three high readings, the repair bay pauses diary work.
+1. Click **Simulate spike** with **Auto-fix** on. Frostbyte melts. After two high readings, the repair bay pauses diary work.
 2. Watch **Recent activity** until **Diary resumed** appears. Open **Field log** and filter by **Repairs** to show both decisions.
-3. To demonstrate **Fix me** yourself, turn Auto-fix off, replay a spike, wait for the third high reading, then click **Fix me**. Recovery still happens automatically.
+3. To demonstrate **Fix me** yourself, turn Auto-fix off, replay a spike, wait for the second high reading, then click **Fix me**. Recovery still happens automatically.
+
+## Original snow globe and AI diary
+
+The dashboard uses the original top-hat sprite, shared poke count, recovery rules and diary. The original snow globe is available at `/index.html`. Both views use the same live pet. The last five notes stay in `.data/notes.json`; existing notes are loaded at startup. Open **Field log** to read new diary entries alongside repair events. Use `--note-interval 10` to shorten the local diary interval for a demo. On non-Linux hosts, unavailable CPU or memory readings show a dash and the dashboard labels app age.
+
+To give Frostbyte an AI voice, attach exe.dev’s LLM integration to the VM. Add `FROSTBYTE_LLM_BASE_URL=https://llm.int.exe.xyz/v1` and `FROSTBYTE_LLM_MODEL` set to a chat model listed by the gateway to the station environment, then restart the service. Set `FROSTBYTE_LLM_API_KEY` only for endpoints that require it. The diary falls back to a built-in sentence on model errors. Shelley's deployment role is separate from this runtime voice. [exe.dev LLM integration](https://exe.dev/docs/integrations-llm).
 
 ## Live station
 
-On Linux with Python 3.9 or newer, run `python3 server.py` and open <http://127.0.0.1:8000>. The collector and automatic repair run even with the browser closed. To enable manual controls on a temporary local run, set `FROSTBYTE_OPERATOR_KEY` in the server environment and enter that value when the dashboard asks. The service installer generates this key automatically.
+On Linux with Python 3.10 or newer, run `python3 server.py` and open <http://127.0.0.1:8000>. The collector and automatic repair run even with the browser closed. To enable manual controls on a temporary local run, set `FROSTBYTE_OPERATOR_KEY` in the server environment and enter that value when the dashboard asks. The service installer generates this key automatically.
 
 | Reading | What Frostbyte does |
 | --- | --- |
-| Three consecutive CPU readings at or above 80% | Auto-fix pauses Frostbyte's own diary writer. With auto-fix off, **Fix me** performs the same action. |
+| Two consecutive CPU readings at or above 80% | Auto-fix pauses Frostbyte's own diary writer. With auto-fix off, **Fix me** performs the same action. |
 | Three consecutive CPU readings at or below 55% while paused | Resumes the diary and records the recovery. External workloads may keep the VM hot. |
-| Memory or disk at or above 90% | Shows an advisory and an uneasy mood. |
+| Memory at or above 90% or disk at or above 85% | Shows an advisory and an uneasy mood. |
 | No fresh readings for ten seconds | Shows the connection problem and disables repair controls. |
 
-The diary normally saves one short metrics entry per minute. Samples come from Linux `/proc` and the root filesystem. Recent samples stay in memory. SQLite keeps the last 250 events, repair state and the latest diary minute across restarts. The dashboard displays the last 32 events.
+The diary normally saves one short metrics entry per minute. Samples come from Linux `/proc` and the filesystem holding the pet’s data. Recent samples stay in memory. SQLite keeps the last 250 events, repair state and the latest diary minute across restarts. The dashboard displays the last 32 events.
 
 ## Put Frostbyte on exe.dev
 
@@ -47,6 +53,8 @@ Use the hackathon VM name wherever the commands below say `YOUR-VM`.
    systemctl --user status frostbyte.service
    curl -fsS http://127.0.0.1:8000/api/status
    ```
+
+   While the dashboard pull request is open, run `git switch feature/frostbyte-station` in the cloned checkout before running the installer.
 
    The user service serves on port 8000 and restarts on failure. On hosts where user services stop after the last logout, enable lingering for your service user with `sudo loginctl enable-linger "$(whoami)"`. A foreground alternative is `python3 server.py`. Run one instance per station database.
 
@@ -98,6 +106,6 @@ Official references for [scheduled tasks](https://trigger.dev/docs/tasks/schedul
 
 ## Checks
 
-Run `npm test` from the repo root on Linux with Python 3.9+ and Node.js 22+. Tests cover real Linux metrics, the authenticated HTTP routes, concurrent diary deliveries, restart persistence, both repair paths and the browser demonstration. Run `npm ci && npm run check` in `integrations/trigger` for the optional Trigger.dev adapter.
+Run `npm test` from the repo root on Linux with Python 3.10+ and Node.js 22+. Tests cover real Linux metrics, the authenticated HTTP routes, concurrent diary deliveries, restart persistence, both repair paths and the browser demonstration. Run `npm ci && npm run check` in `integrations/trigger` for the optional Trigger.dev adapter.
 
 For four teammates, one person can own the habitat and mood, one the collector and repair rules, one the Shelley/VM setup and one the Trigger.dev task and demo rehearsal.

@@ -1,9 +1,10 @@
 """Frostbyte's Linux station. Run with Python 3.9+ on the host being monitored."""
+import argparse
 import datetime as dt
 import hmac
 import json
 import os
-import shutil
+import socket
 import sqlite3
 import threading
 import time
@@ -14,11 +15,11 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from pet import Pet, mood_for, read_cpu, sample_vitals, write_note
+
 ROOT = Path(__file__).resolve().parent
 SAMPLE_SECONDS = 2
 HOT = 80
-COOL = 55
-WINDOW = 3
 
 
 def stamp(now):
@@ -26,37 +27,30 @@ def stamp(now):
 
 
 class LinuxMetrics:
-    def __init__(self):
-        self.previous = self.cpu_ticks()
-
-    @staticmethod
-    def cpu_ticks():
-        # Guest ticks are already included in user/nice.
-        fields = list(map(int, Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
-        return sum(fields), fields[3] + fields[4]
+    def __init__(self, data_dir=ROOT):
+        self.previous = read_cpu()
+        self.data_dir = data_dir
 
     def read(self):
-        total, idle = self.cpu_ticks()
-        old_total, old_idle = self.previous
-        self.previous = total, idle
-        delta = total - old_total
-        if delta <= 0:
-            return None
-        cpu = 100 * (1 - (idle - old_idle) / delta)
-        memory = {line.split(":")[0]: int(line.split()[1]) for line in
-                  Path("/proc/meminfo").read_text().splitlines() if line.startswith(("MemTotal:", "MemAvailable:"))}
-        disk = shutil.disk_usage("/")
-        return dict(cpu=round(max(0, min(100, cpu)), 1),
-                    ram=round(100 * (1 - memory["MemAvailable"] / memory["MemTotal"]), 1),
-                    disk=round(100 * disk.used / disk.total, 1),
-                    uptime=int(float(Path("/proc/uptime").read_text().split()[0])))
+        vitals, self.previous = sample_vitals(self.data_dir, self.previous)
+        try:
+            memory = {line.split(":")[0]: int(line.split()[1]) for line in
+                      Path("/proc/meminfo").read_text().splitlines() if line.startswith(("MemTotal:", "MemAvailable:"))}
+            ram = round(100 * (1 - memory["MemAvailable"] / memory["MemTotal"]), 1)
+        except (OSError, ValueError, KeyError, ZeroDivisionError):
+            ram = None
+        return dict(cpu=vitals["cpuPercent"], ram=ram, disk=vitals["diskPercent"],
+                    uptime=vitals["uptimeSeconds"], uptimeSource=vitals["uptimeSource"])
 
 
 class Station:
-    def __init__(self, database, driver="local"):
+    def __init__(self, database, driver="local", data_dir=None, interval=60):
         if driver not in {"local", "trigger"}:
             raise ValueError("FROSTBYTE_DIARY must be local or trigger")
         self.driver = driver
+        self.interval = interval
+        self.pet = Pet(data_dir if data_dir is not None else ROOT / ".data")
+        self.note_lock = threading.Lock()
         self.lock = threading.RLock()
         self.db = sqlite3.connect(database, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, at REAL, kind TEXT, title TEXT, detail TEXT)")
@@ -64,7 +58,9 @@ class Station:
         self.db.execute("INSERT OR IGNORE INTO settings VALUES (1,1,0,-1)")
         auto, paused, self.last_slot = self.db.execute("SELECT auto,paused,last_slot FROM settings").fetchone()
         self.auto, self.paused = bool(auto), bool(paused)
-        self.high = self.low = 0
+        self.pet.recovery.resting = self.paused
+        if self.paused:
+            self.pet.recovery.message = "Resting. Diary jobs paused while CPU load is high."
         self.history = deque(maxlen=60)
         self.event("system", "Station online", "Linux telemetry collector started.", time.time())
 
@@ -79,47 +75,64 @@ class Station:
     def sample(self, metrics, now):
         with self.lock:
             if self.history and now - dt.datetime.fromisoformat(self.history[-1]["at"]).timestamp() > SAMPLE_SECONDS * 2:
-                self.high = self.low = 0
+                self.pet.recovery.hot_samples = self.pet.recovery.cool_samples = 0
             self.history.append(dict(metrics, at=stamp(now)))
-            self.high = self.high + 1 if metrics["cpu"] >= HOT else 0
-            self.low = self.low + 1 if metrics["cpu"] <= COOL else 0
-            if self.paused and self.low >= WINDOW:
-                self.paused = False
-                self.save()
-                self.event("repair", "Diary resumed", "Three cool CPU readings. Diary work can run again.", now)
-            elif self.auto and not self.paused and self.high >= WINDOW:
-                self.pause("Automatic repair", now)
-            if self.driver == "local":
-                self.diary(now)
+            with self.pet.lock:
+                self.pet.vitals = dict(cpuPercent=metrics["cpu"], diskPercent=metrics["disk"],
+                                       uptimeSeconds=metrics["uptime"], uptimeSource=metrics.get("uptimeSource","server"),
+                                       mood=mood_for(metrics["cpu"], metrics["disk"]))
+                self.pet.recovery.update(metrics["cpu"], self.auto)
+                resting = self.pet.recovery.resting
+            if resting != self.paused:
+                if resting:
+                    self.pause("Automatic repair", now)
+                else:
+                    self.paused = False
+                    self.save()
+                    self.event("repair", "Diary resumed", "Three cool CPU readings. Diary work can run again.", now)
 
     def pause(self, actor, now):
         self.paused = True
+        with self.pet.lock:
+            self.pet.recovery.resting = True
+            self.pet.recovery.message = "Resting. Diary jobs paused while CPU load is high."
         self.save()
         self.event("repair", "Diary paused", actor + " deferred Frostbyte’s next diary jobs.", now)
 
+    def fresh(self, now):
+        return self.history and now - dt.datetime.fromisoformat(self.history[-1]["at"]).timestamp() <= 10
+
     def diary(self, now):
-        with self.lock:
-            if not self.history or now - dt.datetime.fromisoformat(self.history[-1]["at"]).timestamp() > 10:
-                return "Waiting for fresh telemetry"
-            if self.paused:
-                return "Diary paused"
-            slot = int(now // 60)
-            if slot <= self.last_slot:
-                return "Already recorded"
-            self.last_slot = slot
-            self.save()
-            m = self.history[-1]
-            self.event("diary", "Diary entry saved", f"CPU {m['cpu']}% · Memory {m['ram']}% · Disk {m['disk']}%.", now)
-            return "Diary entry saved"
+        # Serialise deliveries, but let telemetry and operator controls proceed during AI calls.
+        with self.note_lock:
+            with self.lock:
+                if not self.fresh(now):
+                    return "Waiting for fresh telemetry"
+                if self.paused:
+                    return "Diary paused"
+                interval = 60 if self.driver == "trigger" else self.interval
+                slot = int(now // interval) * interval
+                if slot <= self.last_slot:
+                    return "Already recorded"
+                vitals = self.pet.snapshot()["vitals"]
+            text = write_note(vitals)
+            with self.lock:
+                if self.paused:
+                    return "Diary paused"
+                self.last_slot = slot
+                self.save()
+                self.event("diary", "Diary entry saved", text, now)
+                self.pet.record_note(text)
+                return "Diary entry saved"
 
     def action(self, action, now, scheduled_slot=None):
+        if action == "diary":
+            if self.driver != "trigger":
+                return "Local scheduler owns the diary"
+            if scheduled_slot is not None and scheduled_slot != int(now // 60):
+                return "Expired diary tick"
+            return self.diary(now)
         with self.lock:
-            if action == "diary":
-                if self.driver != "trigger":
-                    return "Local scheduler owns the diary"
-                if scheduled_slot is not None and scheduled_slot != int(now // 60):
-                    return "Expired diary tick"
-                return self.diary(now)
             if action in ("auto-on", "auto-off"):
                 enabled = action == "auto-on"
                 if self.auto != enabled:
@@ -129,9 +142,9 @@ class Station:
                 return "Auto-fix is " + ("on" if enabled else "off")
             if self.paused:
                 return "Diary already paused; monitoring recovery"
-            if not self.history or now - dt.datetime.fromisoformat(self.history[-1]["at"]).timestamp() > 10:
+            if not self.fresh(now) or self.history[-1]["cpu"] is None:
                 return "Waiting for fresh telemetry"
-            if self.high >= WINDOW:
+            if self.pet.recovery.hot_samples >= 2:
                 self.pause("Manual repair", now)
                 return "Paused diary work"
             return "No repair needed" if self.history[-1]["cpu"] < HOT else "Checking for sustained load"
@@ -139,15 +152,15 @@ class Station:
     def snapshot(self):
         with self.lock:
             rows = self.db.execute("SELECT id,at,kind,title,detail FROM events ORDER BY id DESC LIMIT 32").fetchall()
-            return dict(mode="live", host=os.uname().nodename, auto=self.auto, paused=self.paused, driver=self.driver,
-                        high=self.high, history=list(self.history), events=[
+            return dict(mode="live", host=socket.gethostname(), auto=self.auto, paused=self.paused, driver=self.driver,
+                        high=self.pet.recovery.hot_samples, history=list(self.history), events=[
                             dict(id=i, at=stamp(t), kind=k, title=s, detail=d) for i,t,k,s,d in rows])
 
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, station, **kwargs):
         self.station = station
-        super().__init__(*args, directory=str(ROOT / "web"), **kwargs)
+        super().__init__(*args, directory=str(ROOT / "public"), **kwargs)
 
     def reply(self, status, value):
         data = json.dumps(value).encode()
@@ -159,12 +172,27 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if urlsplit(self.path).path == "/api/status":
+        target = urlsplit(self.path)
+        if target.path == "/":
+            self.send_response(302)
+            self.send_header("Location", "/station/" + ("?" + target.query if target.query else ""))
+            self.end_headers()
+            return
+        if target.path == "/api/state":
+            return self.reply(200, self.station.pet.snapshot())
+        if target.path == "/api/status":
             return self.reply(200, self.station.snapshot())
+        if target.path.startswith("/api/"):
+            return self.reply(404, {"error": "Unknown API route"})
         super().do_GET()
+
+    def list_directory(self, path):
+        self.send_error(404)
 
     def do_POST(self):
         action = urlsplit(self.path).path.removeprefix("/api/")
+        if urlsplit(self.path).path == "/api/poke":
+            return self.reply(200, {"pokes": self.station.pet.poke()})
         if action not in ("fix", "auto-on", "auto-off", "diary") or not self.path.startswith("/api/"):
             return self.reply(404, {"message": "Unknown action"})
         key = os.environ.get("FROSTBYTE_DIARY_KEY" if action == "diary" else "FROSTBYTE_OPERATOR_KEY", "")
@@ -178,22 +206,42 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    driver = os.getenv("FROSTBYTE_DIARY", "local")
-    station = Station(os.getenv("FROSTBYTE_DB", str(ROOT / "station.sqlite3")), driver)
-    metrics = LinuxMetrics()
+    parser = argparse.ArgumentParser(description="Run Frostbyte's snow station.")
+    parser.add_argument("--host", default=os.getenv("HOST","127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("PORT","8000")))
+    parser.add_argument("--note-interval", type=int, default=60)
+    args = parser.parse_args()
+    if args.note_interval < 1:
+        parser.error("--note-interval must be at least one second")
+    directory = Path(os.getenv("FROSTBYTE_DATA_DIR", str(ROOT / ".data")))
+    directory.mkdir(parents=True, exist_ok=True)
+    station = Station(os.getenv("FROSTBYTE_DB", str(directory / "station.sqlite3")),
+                      os.getenv("FROSTBYTE_DIARY","local"), directory, args.note_interval)
+    metrics = LinuxMetrics(directory)
+    stop = station.pet.stop
+
     def watch():
-        while True:
-            time.sleep(SAMPLE_SECONDS)
+        while not stop.wait(SAMPLE_SECONDS):
             try:
-                sample = metrics.read()
-                if sample is not None:
-                    station.sample(sample, time.time())
+                station.sample(metrics.read(), time.time())
             except (OSError, ValueError, KeyError, sqlite3.Error) as error:
                 print(f"Collector: {error}", flush=True)
-    server = ThreadingHTTPServer((os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "8000"))), partial(Handler, station=station))
-    threading.Thread(target=watch, daemon=True).start()
-    print(f"Frostbyte listening on {server.server_address}", flush=True)
-    server.serve_forever()
+
+    def diary_worker():
+        while not stop.wait(min(args.note_interval, 2)):
+            station.diary(time.time())
+
+    with ThreadingHTTPServer((args.host,args.port), partial(Handler, station=station)) as server:
+        threading.Thread(target=watch, daemon=True).start()
+        if station.driver == "local":
+            threading.Thread(target=diary_worker, daemon=True).start()
+        print(f"Frostbyte listening on {server.server_address}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
 
 
 if __name__ == "__main__":

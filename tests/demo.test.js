@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DemoStation} from '../web/demo.js';
+import {DemoStation} from '../public/station/demo.js';
 import {sendDiaryTick} from '../integrations/trigger/diary.js';
 function tick(s,n){for(let i=0;i<n;i++)s.advance(s.now+2000);}
 test('demo spike pauses and recovers once; a new spike can be replayed',()=>{
   const s=new DemoStation(120000);
-  s.action('heat');tick(s,2);assert.equal(s.paused,true);
+  s.action('heat');tick(s,1);assert.equal(s.paused,true);
   tick(s,3);assert.equal(s.paused,false);assert.equal(s.heat,0);
   assert.deepEqual(s.events.filter(e=>e.kind==='repair').map(e=>e.title),['Diary resumed','Diary paused']);
   s.action('heat');assert.ok(s.heat);
