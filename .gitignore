@@ -1,0 +1,5 @@
+station.sqlite3*
+__pycache__/
+node_modules/
+.env
+.trigger/
