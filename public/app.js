@@ -31,17 +31,30 @@ function ageLabel(seconds) {
   return hours < 24 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
+function setGauge(id, percent, label) {
+  const element = byId(id);
+  element.textContent = label;
+  element.style.setProperty('--v', percent === null ? '0%' : `${Math.max(0, Math.min(100, percent))}%`);
+}
+
+function setConnection(isConnected) {
+  const element = byId('connection');
+  element.textContent = isConnected ? 'Live from the server' : 'Reconnecting';
+  element.dataset.state = isConnected ? 'live' : 'retry';
+}
+
 function render() {
   if (!liveState) return;
   const { vitals, recovery, demo: run } = liveState;
   const mood = run.active && run.cpuPercent >= 80 ? 'melting' : vitals.mood;
   const [title, speech] = moods[mood];
   globe.dataset.mood = mood;
-  byId('connection').textContent = connected ? 'Live from the server' : 'Reconnecting';
+  byId('measured').dataset.mood = vitals.mood;
+  setConnection(connected);
   byId('mood').textContent = mood !== vitals.mood ? `${title} (simulated)` : title;
   byId('speech').textContent = Date.now() < pokeUntil ? pokeReply : speech;
-  byId('cpu').textContent = vitals.cpuPercent === null ? 'Unavailable' : `${vitals.cpuPercent}%`;
-  byId('disk').textContent = `${vitals.diskPercent}%`;
+  setGauge('cpu', vitals.cpuPercent, vitals.cpuPercent === null ? 'Unavailable' : `${vitals.cpuPercent}%`);
+  setGauge('disk', vitals.diskPercent, `${vitals.diskPercent}%`);
   byId('age-label').textContent = vitals.uptimeSource === 'server' ? 'Server age' : 'App age';
   byId('age').textContent = ageLabel(vitals.uptimeSeconds);
   byId('recovery').textContent = recovery.message;
@@ -64,12 +77,12 @@ function renderDemo(run) {
   const messages = {
     ready: 'Ready to queue three reports.',
     queued: 'Three reports queued.',
-    paused: 'Simulated CPU is high. Worker paused with all reports still queued.',
-    running: 'Simulated CPU cooled down. Worker resumed and is working through the queue.',
+    paused: 'Simulated CPU is high. Worker paused, reports still queued.',
+    running: 'Simulated CPU cooled down. Worker resumed.',
     finished: 'All three reports finished.',
   };
   demo.disabled = startingDemo || run.active || !connected;
-  byId('demo-cpu').textContent = run.cpuPercent === null ? '—' : `${run.cpuPercent}%`;
+  setGauge('demo-cpu', run.cpuPercent, run.cpuPercent === null ? '—' : `${run.cpuPercent}%`);
   byId('demo-queued').textContent = run.queued;
   byId('demo-completed').textContent = run.completed.length;
   const status = byId('demo-status');
@@ -87,7 +100,7 @@ async function statePoll() {
     connected = true;
   } catch {
     connected = false;
-    byId('connection').textContent = 'Reconnecting';
+    setConnection(false);
   } finally {
     render();
     setTimeout(statePoll, 1500);

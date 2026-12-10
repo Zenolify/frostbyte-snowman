@@ -3,70 +3,71 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#151d33">
+  <meta name="theme-color" content="#e9f2f8">
   <title>Frostbyte · Developer dashboard</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/developer/dashboard.js"></script>
 </head>
 <body class="developer">
   <main>
-    <header>
+    <header class="top">
       <div><h1>Developer dashboard</h1><p>Frostbyte recovery and diagnostics</p></div>
       <div class="header-links">
-        <p id="connection" class="connection" role="status">Connecting</p>
+        <p id="connection" class="connection" role="status" data-state="connecting">Connecting</p>
         <a href="/">Open Frostbyte</a>
       </div>
     </header>
 
     <div class="layout">
-      <section class="panel" aria-labelledby="timeline-heading">
+      <section class="quiet" aria-labelledby="timeline-heading">
         <h2 id="timeline-heading">Recovery timeline</h2>
-        <p class="hint">Newest first. Each event is labelled as live VM, simulation, storage or diary.</p>
+        <p class="hint">Newest first. A solid dot is a live event. A dashed ring is the simulation.</p>
         <p id="empty-timeline">Waiting for the first event.</p>
         <ol id="timeline" class="timeline" aria-label="Recovery events"></ol>
       </section>
 
-      <aside>
-        <section class="panel" aria-labelledby="live-heading">
-          <h2 id="live-heading">Live server <span class="tag">Measured</span></h2>
-          <dl>
-            <div><dt>CPU load</dt><dd id="cpu">—</dd></div>
-            <div><dt>Disk used</dt><dd id="disk">—</dd></div>
-            <div><dt>Diary source</dt><dd id="diary-source">—</dd></div>
+      <div class="readouts">
+        <section class="measured" id="measured" aria-labelledby="live-heading">
+          <h2 id="live-heading">Measured on this VM</h2>
+          <dl class="vitals">
+            <div><dt>CPU load</dt><dd id="cpu" class="gauge">—</dd></div>
+            <div><dt>Disk used</dt><dd id="disk" class="gauge">—</dd></div>
+            <div><dt>Diary source</dt><dd id="diary-source" class="text">—</dd></div>
           </dl>
-          <p id="live-action" class="recovery" role="status">Checking the diary worker…</p>
+          <p id="live-action" class="status" role="status">Checking the diary worker…</p>
         </section>
-        <section class="panel" aria-labelledby="demo-heading">
-          <h2 id="demo-heading">Recovery demo <span class="tag sim">Simulation</span></h2>
-          <p class="hint">A fixed CPU trace and an isolated queue. It never changes the live worker.</p>
+        <section class="simulated" aria-labelledby="demo-heading">
+          <h2 id="demo-heading">Recovery demo</h2>
+          <p class="hint">Simulated. A fixed CPU trace and an isolated queue. It never changes the live worker.</p>
           <ol class="steps" id="demo-steps" aria-label="Demo progress">
             <li data-step="queued">Queued</li>
             <li data-step="paused">Paused</li>
             <li data-step="running">Resumed</li>
             <li data-step="finished">Finished</li>
           </ol>
-          <dl>
-            <div><dt>Simulated CPU</dt><dd id="demo-cpu">—</dd></div>
+          <dl class="vitals">
+            <div><dt>Simulated CPU</dt><dd id="demo-cpu" class="gauge">—</dd></div>
             <div><dt>Queued</dt><dd id="queued">0</dd></div>
             <div><dt>Completed</dt><dd id="completed">0</dd></div>
           </dl>
-          <p id="demo-state" class="recovery" role="status">Ready</p>
+          <p id="demo-state" class="status" role="status">Ready</p>
           <ul class="slots" id="demo-results" aria-label="Reports"></ul>
-          <div class="dashboard-actions">
+          <div class="actions">
             <button id="start-demo" type="button" disabled>Run simulation</button>
             <a id="download" href="/api/diagnostic-report" download="frostbyte-recovery.json" hidden>Download report</a>
           </div>
         </section>
-        <section class="panel recap" id="recap" aria-labelledby="recap-heading" data-status="disabled" hidden>
-          <h2 id="recap-heading">Cloud recap <span class="tag">Trigger.dev</span></h2>
-          <dl>
+        <section class="recap" id="recap" aria-labelledby="recap-heading" data-status="disabled" hidden>
+          <h2 id="recap-heading">Cloud recap</h2>
+          <p class="hint">Written by Trigger.dev from the reports above.</p>
+          <dl class="facts">
             <div><dt>Status</dt><dd id="recap-status">—</dd></div>
             <div><dt>Source</dt><dd id="recap-source">—</dd></div>
             <div><dt>Run ID</dt><dd id="recap-run">—</dd></div>
           </dl>
-          <p id="recap-text" class="recovery recap-text" role="status">Checking the recap service…</p>
+          <p id="recap-text" class="recap-text" role="status">Checking the recap service…</p>
         </section>
-      </aside>
+      </div>
     </div>
   </main>
 </body>
