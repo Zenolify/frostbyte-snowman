@@ -4,6 +4,6 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "dependencies": { "@trigger.dev/sdk": "4.9.4" },
-  "scripts": { "dev": "trigger.dev dev", "deploy": "trigger.dev deploy" },
+  "scripts": { "dev": "trigger dev", "deploy": "trigger deploy" },
   "devDependencies": { "trigger.dev": "4.9.4" }
 }

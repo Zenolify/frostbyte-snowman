@@ -4,6 +4,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from diagnostics import REPORT_LIFETIME
 from pet import Pet, Recovery, cpu_load, mood_for
@@ -80,6 +81,47 @@ class PetTests(unittest.TestCase):
             if pet.vitals['diskPercent'] < 90:
                 self.assertTrue(state['reportAvailable'])
                 self.assertEqual(len(pet.latest_report()['reports']), 3)
+
+    def test_trigger_recap_survives_a_poll_error_and_appears_in_the_timeline(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            'TRIGGER_SECRET_KEY': 'test-key', 'FROSTBYTE_TRIGGER_DEMO': '1',
+        }):
+            pet = Pet(Path(directory))
+            pet.start_demo()
+            for _ in range(10):
+                pet.advance_demo(pet.vitals)
+            self.assertEqual(pet.diagnostics()['trigger']['status'], 'queued')
+
+            responses = iter([
+                {'id': 'run_example'},
+                HTTPError('https://api.trigger.dev', 503, 'Unavailable', None, None),
+                {'status': 'COMPLETED', 'output': {'summary': 'All three reports finished.'}},
+            ])
+
+            def request(*args, **kwargs):
+                response = next(responses)
+                if isinstance(response, HTTPError):
+                    raise response
+                if response.get('status') == 'COMPLETED':
+                    pet.stop.set()
+                return response
+
+            with patch.object(pet.trigger, 'request', side_effect=request) as remote, \
+                    patch.object(pet.stop, 'wait', return_value=False):
+                pet.trigger.run_loop()
+
+            submission, first_poll, second_poll = remote.call_args_list
+            self.assertEqual(submission.args[0], '/api/v1/tasks/frostbyte-recovery-report/trigger')
+            self.assertTrue(submission.args[1]['options']['idempotencyKey'])
+            self.assertEqual(len(submission.args[1]['payload']['reports']), 3)
+            self.assertEqual(first_poll.args, ('/api/v3/runs/run_example',))
+            self.assertEqual(first_poll, second_poll)
+            state = pet.diagnostics()
+            self.assertEqual(state['trigger']['status'], 'completed')
+            self.assertEqual(state['trigger']['runId'], 'run_example')
+            self.assertEqual(state['events'][0]['source'], 'Trigger.dev')
+            self.assertEqual(state['events'][0]['title'], 'Recovery recap completed')
+            self.assertIn('All three reports finished.', state['events'][0]['detail'])
 
     def test_storage_recovery_only_removes_expired_reports(self):
         with tempfile.TemporaryDirectory() as directory:

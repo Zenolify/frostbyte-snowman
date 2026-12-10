@@ -2,22 +2,25 @@
 
 ## exe.dev VM
 
-Create a default Linux VM after applying the event credits. SSH into the address your VM shows, then run:
+Create a default Linux VM after applying the event credits. Open its terminal or SSH in. Install Frostbyte as a user service so it stays up between terminal sessions:
 
 ```bash
-git clone https://github.com/Zenolify/frostbyte-snowman.git
-cd frostbyte-snowman
-python3 server.py --host 0.0.0.0 --port 8000 --note-interval 10
+git clone https://github.com/Zenolify/frostbyte-snowman.git "$HOME/frostbyte-snowman"
+cd "$HOME/frostbyte-snowman"
+sudo loginctl enable-linger "$(id -un)"
+install -Dm644 deploy/frostbyte.service "$HOME/.config/systemd/user/frostbyte.service"
+systemctl --user daemon-reload
+systemctl --user enable --now frostbyte
+curl --fail --silent --show-error http://127.0.0.1:8000/api/diagnostics
 ```
 
-If the repo is already on the VM, update `main` from the existing checkout and restart the server. From your laptop, configure the HTTPS proxy, replacing `frostbyte` with the VM's actual name:
+If the repo is already on the VM, update the existing checkout. Once the service is installed, use `systemctl --user restart frostbyte` after a code update and `journalctl --user -u frostbyte -n 50` to check its logs. From your laptop, configure the HTTPS proxy, replacing `frostbyte` with the VM's actual name:
 
 ```bash
 ssh exe.dev share port frostbyte 8000
-ssh exe.dev share set-public frostbyte
 ```
 
-Open the VM's `https://<vm-name>.exe.xyz/` URL on a second device to verify the public demo. For a team-only trial, keep proxy access private. See [exe.dev proxy setup](https://exe.dev/docs/proxy).
+Open the VM URL shown in exe.dev and visit `/developer/`. The proxy starts private. To share the hackathon demo publicly, run `ssh exe.dev share set-public frostbyte` and verify the URL on a second device. See [exe.dev proxy setup](https://exe.dev/docs/proxy).
 
 On the default VM, Shelley can help verify the run. Point it at the Git checkout and ask it to run the Python tests, start the server, and check `/`, `/developer/`, and `/api/diagnostics`. See [Shelley](https://exe.dev/docs/shelley/intro).
 
@@ -33,17 +36,27 @@ On the default VM, Shelley can help verify the run. Point it at the Git checkout
    npm run deploy
    ```
 
-3. Copy the environment's **secret** API key from Trigger.dev. In the VM shell, set it before launching Frostbyte:
+3. In the environment you deployed to, create a named API key with **Tasks: trigger** and **Runs: read**. In the VM terminal, enter the key at the hidden prompt and restart the service:
 
    ```bash
-   read -rsp 'Trigger.dev secret key: ' TRIGGER_SECRET_KEY
-   printf '\n'
-   export TRIGGER_SECRET_KEY
-   export FROSTBYTE_TRIGGER_DEMO=1
-   python3 server.py --host 0.0.0.0 --port 8000 --note-interval 10
+   (
+     umask 077
+     mkdir -p "$HOME/.config/frostbyte"
+     read -rsp 'Trigger.dev secret key: ' frostbyte_trigger_key
+     printf '\n'
+     if [ -n "$frostbyte_trigger_key" ]; then
+       printf 'TRIGGER_SECRET_KEY=%s\nFROSTBYTE_TRIGGER_DEMO=1\n' "$frostbyte_trigger_key" \
+         > "$HOME/.config/frostbyte/environment"
+     fi
+   )
+   systemctl --user restart frostbyte
    ```
 
-4. Run the simulation and check `GET /api/diagnostics` for `trigger.status` and `trigger.runId`. Match the ID to the run in Trigger.dev. A completed run returns a short recap based on the reports generated on the VM.
+4. On `/developer/`, click **Run simulation**. After the three reports finish, look for **Recovery recap started** and **Recovery recap completed** in the recovery timeline. Match the run ID to the run in Trigger.dev. The same status, ID and summary are available in `GET /api/diagnostics`.
+
+### Development demo
+
+If Trigger.dev requires card verification for a production deployment, you can run the worker on the same exe.dev VM with `npm run dev` from `trigger-worker/`. Use the same project reference and authorize the CLI when prompted. Wait for **Local worker ready** and leave the worker running during the demo. Use a Development API key from that project in the Frostbyte service rather than a Production key. Trigger.dev records the runs, and the development worker on the VM executes the recap.
 
 The task runs after live CPU recovery when the backend is configured. The optional `FROSTBYTE_TRIGGER_DEMO=1` also permits the first completed simulation per server process to submit a cloud recap. Repeated audience clicks can still run the local demonstration. Submit one cloud report at a time. Each cloud response is bounded by a polling deadline and the local recovery loop stays independent.
 

@@ -184,7 +184,7 @@ class Pet:
         self.notes_path = data_dir / 'notes.json'
         self.lock = threading.Lock()
         self.stop = threading.Event()
-        self.trigger = TriggerRecovery(self.stop)
+        self.trigger = TriggerRecovery(self.stop, self.record_trigger_event)
         self.vitals, self.previous_cpu = sample_vitals(data_dir, None)
         self.recovery = Recovery()
         self.demo = RecoveryDemo()
@@ -230,6 +230,10 @@ class Pet:
             'time': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
             'source': source, 'title': title, 'detail': detail,
         })
+
+    def record_trigger_event(self, title, detail):
+        with self.lock:
+            self.record_event('Trigger.dev', title, detail)
 
     def diagnostics(self):
         with self.lock:
