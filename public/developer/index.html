@@ -45,6 +45,20 @@
             <span id="burn-state" role="status"></span>
           </div>
         </section>
+        <section class="panel" aria-labelledby="ai-heading">
+          <h2 id="ai-heading">AI responder</h2>
+          <p id="ai-latest" class="recovery" role="status">Waiting for an incident.</p>
+          <p class="history-key">The model can only choose: <span id="ai-actions">—</span></p>
+        </section>
+        <section class="panel" aria-labelledby="recap-heading">
+          <h2 id="recap-heading">Cloud recap (Trigger.dev)</h2>
+          <dl>
+            <div><dt>Status</dt><dd id="recap-status">—</dd></div>
+            <div><dt>Written by</dt><dd id="recap-writer">—</dd></div>
+            <div><dt>Run</dt><dd id="recap-run">—</dd></div>
+          </dl>
+          <p id="recap-summary" class="recovery" role="status">No recap yet. One is sent after the diary resumes from a CPU overload.</p>
+        </section>
         <section class="panel" aria-labelledby="demo-heading">
           <h2 id="demo-heading">Recovery demo</h2>
           <dl>

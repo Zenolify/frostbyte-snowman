@@ -105,6 +105,20 @@ class PetResponderTests(unittest.TestCase):
             self.assertIn('enabled', state['ai'])
 
 
+    def test_state_shows_the_latest_ai_decision_and_recap_for_the_main_page(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pet = Pet(Path(directory))
+            self.assertIsNone(pet.snapshot()['ai'])
+            self.assertEqual(pet.snapshot()['recap'], {'status': 'disabled', 'summary': None, 'writer': None})
+            pet.record_event('demo', 'Other', 'ignored')
+            pet.record_event('ai', 'AI chose none', 'Nothing to fix.')
+            pet.record_event('storage', 'Newer, not AI', 'ignored')
+            latest = pet.snapshot()['ai']
+            self.assertEqual((latest['title'], latest['detail']), ('AI chose none', 'Nothing to fix.'))
+            self.assertEqual(pet.diagnostics()['ai']['actions'], list(responder.ACTIONS))
+            self.assertEqual(pet.diagnostics()['ai']['latest'], latest)
+
+
 class BurnerTests(unittest.TestCase):
     def test_burn_starts_once_then_cools_down_and_can_be_stopped(self):
         process = MagicMock()

@@ -4,7 +4,7 @@ Frostbyte is a server health dashboard with a pixel-art snowman as its status in
 
 The Python app runs on an exe.dev Linux VM. When configured, Trigger.dev runs a background task that turns recovery results into a short recap. The live readings, dashboard and local demo run with Python alone.
 
-See the [frontend handoff](docs/frontend-handoff.md) for the browser API and demo flow, and the [sponsor setup](docs/sponsor-setup.md) for the VM and background worker.
+See the [frontend handoff](docs/frontend-handoff.md) for the browser API and demo flow, and the [sponsor setup](docs/sponsor-setup.md) for the VM and background worker. The [demo script](docs/demo-script.md) has the 60-second walkthrough for judges.
 
 ## Run locally
 

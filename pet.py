@@ -197,12 +197,19 @@ class Pet:
     def note_entry(text):
         return {'text': text, 'time': datetime.now(timezone.utc).isoformat(timespec='seconds')}
 
+    def latest_ai(self):
+        """Newest AI responder event, or None. Call with the lock held."""
+        return next(({key: event[key] for key in ('time', 'title', 'detail')} for event in self.events if event['source'] == 'ai'), None)
+
     def snapshot(self):
         with self.lock:
+            recap = self.trigger.snapshot()
             return {
                 'vitals': self.vitals.copy(), 'notes': list(self.notes), 'pokes': self.pokes,
                 'recovery': self.recovery.snapshot(),
                 'demo': self.demo.snapshot(),
+                'ai': self.latest_ai(),
+                'recap': {key: recap[key] for key in ('status', 'summary', 'writer')},
             }
 
     def start_demo(self):
@@ -277,7 +284,7 @@ class Pet:
                 'diarySource': self.diary_source, 'reportAvailable': report_available,
                 'trigger': self.trigger.snapshot(),
                 'history': list(self.history), 'burn': self.burn.snapshot(),
-                'ai': {'enabled': llm.configured()},
+                'ai': {'enabled': llm.configured(), 'actions': list(responder.ACTIONS), 'latest': self.latest_ai()},
             }
 
     def latest_report(self):
