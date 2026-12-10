@@ -24,9 +24,22 @@ When CPU is at or above 80% for two consecutive samples, Frostbyte pauses new di
 
 Click **Simulate an overload** to queue three reports on the server. A fixed CPU trace drives a separate instance of the same recovery policy. The reports stay queued during the pause, then run and display their results. The live panel continues showing measured host vitals throughout the demo.
 
+### AI incident responder
+
+When the model variables below are set, Frostbyte asks the model what to do at two moments: when live CPU recovery pauses the diary, and when the disk is still at 90% after the cache cleanup. It sends a bounded snapshot: vitals, recent event titles and the names and CPU share of the busiest processes. The model answers with JSON, and Frostbyte runs the answer only if it is one of these actions:
+
+| Action | Effect |
+| --- | --- |
+| `stop_burn` | Stops the live CPU burn processes |
+| `pause_diary` | Holds diary jobs for 60 seconds |
+| `purge_cache` | Deletes expired reports from the report cache |
+| `none` | Does nothing |
+
+Anything else, or an unreadable answer, is discarded. The threshold recovery above keeps running either way, and each model decision appears in the timeline with its reason. The responder runs at most once every 30 seconds. Process names are untrusted text, so the prompt treats the snapshot as data and the action list is the real safety limit.
+
 ### Developer dashboard
 
-Open <http://127.0.0.1:8000/developer/> to see live CPU and disk usage, the recovery action timeline and the simulation queue. Run the simulation and watch the timeline record the pause, the resume and the completed reports. A downloadable JSON report is available for 15 minutes when it can be cached.
+Open <http://127.0.0.1:8000/developer/> to see live CPU and disk usage, a two-minute history chart, the recovery action timeline and the simulation queue. **Burn real CPU (10s)** starts child processes on the host so the live recovery and the AI responder react to measured load. It allows one burn at a time with a 30 second cooldown, and the API answers `429` with `Retry-After` when it is busy. Run the simulation and watch the timeline record the pause, the resume and the completed reports. A downloadable JSON report is available for 15 minutes when it can be cached.
 
 On a diary API failure, Frostbyte writes a built-in note and records when it starts using the fallback. It records when the model responds again. At 90% disk usage, Frostbyte checks its generated report cache, removes expired reports, and measures free space again. The cache holds up to five reports, and Frostbyte reports if the volume still needs attention.
 
@@ -46,6 +59,8 @@ The built-in diary works immediately. To enable an AI voice, set the following e
 | `FROSTBYTE_LLM_MODEL` | A model that supports chat completions, as listed by the endpoint's `/models` API |
 | `FROSTBYTE_LLM_API_KEY` | Set only if the endpoint requires a bearer token |
 
+The same variables switch on the AI responder.
+
 The background job falls back to a built-in note if the model is unavailable. See the [exe.dev LLM integration docs](https://exe.dev/docs/integrations-llm).
 
 ## Split the work
@@ -57,4 +72,4 @@ The background job falls back to a built-in note if the model is unavailable. Se
 | Diary and sponsor integration | `pet.py` diary job | Show one generated note or the built-in fallback |
 | Deploy and rehearse | `server.py`, VM setup | Stable URL and a 30-second demo |
 
-Run `python3 -m unittest discover -s tests` to check the thresholds and recovery.
+Run `python3 -m unittest discover -s tests` to check the thresholds, recovery, responder, routes and Trigger.dev client. Run `npm test` in `trigger-worker` to check the recap task.

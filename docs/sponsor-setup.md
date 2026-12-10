@@ -43,7 +43,8 @@ On the default VM, Shelley can help verify the run. Point it at the Git checkout
    python3 server.py --host 0.0.0.0 --port 8000 --note-interval 10
    ```
 
-4. Run the simulation and check `GET /api/diagnostics` for `trigger.status` and `trigger.runId`. Match the ID to the run in Trigger.dev. A completed run returns a short recap based on the reports generated on the VM.
+4. Optional: to have a model write the recap, add `LLM_API_KEY` and `LLM_MODEL` (and `LLM_BASE_URL` for a non-OpenAI endpoint) to the Trigger.dev project's environment variables. The endpoint must be public, because the VM-only exe.dev gateway cannot be reached from Trigger.dev's cloud. Without them the task writes the built-in text, and the summary's `writer` field says which one ran.
+5. Run the simulation and check `GET /api/diagnostics` for `trigger.status` and `trigger.runId`. Match the ID to the run in Trigger.dev. A completed run returns a short recap based on the reports generated on the VM.
 
 The task runs after live CPU recovery when the backend is configured. The optional `FROSTBYTE_TRIGGER_DEMO=1` also permits the first completed simulation per server process to submit a cloud recap. Repeated audience clicks can still run the local demonstration. Submit one cloud report at a time. Each cloud response is bounded by a polling deadline and the local recovery loop stays independent.
 

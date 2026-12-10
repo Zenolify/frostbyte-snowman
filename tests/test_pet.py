@@ -105,7 +105,7 @@ class PetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             pet = Pet(Path(directory))
             settings = {'FROSTBYTE_LLM_BASE_URL': 'https://example.invalid', 'FROSTBYTE_LLM_MODEL': 'test'}
-            with patch.dict(os.environ, settings), patch('pet.urlopen', side_effect=OSError), \
+            with patch.dict(os.environ, settings), patch('llm.urlopen', side_effect=OSError), \
                     patch.object(pet.stop, 'wait', side_effect=[False, True]):
                 pet.note_loop(1)
             state = pet.diagnostics()

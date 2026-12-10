@@ -32,8 +32,18 @@
             <div><dt>CPU load</dt><dd id="cpu">—</dd></div>
             <div><dt>Disk used</dt><dd id="disk">—</dd></div>
             <div><dt>Diary source</dt><dd id="diary-source">—</dd></div>
+            <div><dt>AI responder</dt><dd id="ai-state">—</dd></div>
           </dl>
+          <svg id="history" class="history" viewBox="0 0 120 40" preserveAspectRatio="none" role="img" aria-label="CPU and disk over the last two minutes">
+            <path id="history-cpu" class="cpu"></path>
+            <path id="history-disk" class="disk"></path>
+          </svg>
+          <p class="history-key"><span class="cpu">CPU</span> <span class="disk">Disk</span> · last 2 minutes</p>
           <p id="live-action" class="recovery" role="status">Checking the diary worker…</p>
+          <div class="dashboard-actions">
+            <button id="burn" type="button" disabled>Burn real CPU (10s)</button>
+            <span id="burn-state" role="status"></span>
+          </div>
         </section>
         <section class="panel" aria-labelledby="demo-heading">
           <h2 id="demo-heading">Recovery demo</h2>

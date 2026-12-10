@@ -68,3 +68,9 @@ time { display: block; color: var(--muted); font: 0.75rem var(--mono); }
   .pet-controls { align-items: flex-start; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) { #globe #snowman { animation: none; } }
+
+.history { width: 100%; height: 5rem; margin-top: 0.75rem; border: 1px solid var(--line); border-radius: 0.5rem; background: #151d33; }
+.history path { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.history .cpu, .history-key .cpu { stroke: var(--ice); color: var(--ice); }
+.history .disk, .history-key .disk { stroke: #f5c26b; color: #f5c26b; }
+.history-key { margin: 0.35rem 0 0.75rem; font-size: 0.8rem; color: var(--muted); }

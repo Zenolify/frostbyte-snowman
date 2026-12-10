@@ -1,13 +1,14 @@
 import json
-import os
 import shutil
 import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.request import Request, urlopen
 
+import llm
+import responder
+from burn import DURATION as BURN_SECONDS, Burner
 from diagnostics import ReportCache
 from trigger_recovery import TriggerRecovery
 
@@ -149,32 +150,13 @@ def sample_vitals(data_dir, previous_cpu):
 
 def write_note(vitals):
     fallback = MOODS[vitals['mood']]
-    base_url = os.environ.get('FROSTBYTE_LLM_BASE_URL', '').rstrip('/')
-    model = os.environ.get('FROSTBYTE_LLM_MODEL')
-    if not base_url or not model:
+    if not llm.configured():
         return fallback, 'built-in'
-
-    body = {
-        'model': model,
-        'messages': [
-            {'role': 'system', 'content': 'You are Frostbyte, a tiny winter snowman on a server. Write one playful diary sentence, at most 20 words, based only on the given vitals. Return plain text.'},
-            {'role': 'user', 'content': json.dumps(vitals)},
-        ],
-    }
-    headers = {'Content-Type': 'application/json'}
-    key = os.environ.get('FROSTBYTE_LLM_API_KEY')
-    if key:
-        headers['Authorization'] = f'Bearer {key}'
-    try:
-        request = Request(f'{base_url}/chat/completions', data=json.dumps(body).encode(), headers=headers, method='POST')
-        with urlopen(request, timeout=5) as response:
-            result = json.load(response)
-        message = result['choices'][0]['message']['content']
-        if isinstance(message, str) and message.strip():
-            return message.strip()[:220], 'model'
-    except (OSError, ValueError, KeyError, IndexError, TypeError):
-        pass
-    return fallback, 'fallback'
+    text = llm.chat([
+        {'role': 'system', 'content': 'You are Frostbyte, a tiny winter snowman on a server. Write one playful diary sentence, at most 20 words, based only on the given vitals. Return plain text.'},
+        {'role': 'user', 'content': json.dumps(vitals)},
+    ])
+    return (text[:220], 'model') if text else (fallback, 'fallback')
 
 
 class Pet:
@@ -191,6 +173,11 @@ class Pet:
         self.events = deque(maxlen=25)
         self.cache = ReportCache(data_dir / 'reports')
         self.last_storage_check = None
+        self.burn = Burner()
+        self.history = deque(maxlen=120)
+        self.diary_hold_until = 0
+        self.last_response = None
+        self.responding = False
         self.diary_source = 'waiting'
         self.notes = deque(self.load_notes(), maxlen=5)
         if not self.notes:
@@ -225,6 +212,53 @@ class Pet:
             self.demo.start()
             return self.demo.snapshot()
 
+    def start_burn(self):
+        """Return 0 when the burn started, otherwise the seconds to wait."""
+        count = self.burn.start()
+        if not count:
+            return max(1, self.burn.snapshot()['retryAfter'])
+        with self.lock:
+            self.record_event('burn', 'Live CPU burn started', f'{count} real processes for {BURN_SECONDS} seconds. This is measured load, not the simulation.')
+        return 0
+
+    def run_action(self, action):
+        """The only code that carries out a model decision. Call with the lock held."""
+        if action == 'stop_burn':
+            self.burn.stop()
+        elif action == 'pause_diary':
+            self.diary_hold_until = time.monotonic() + 60
+        elif action == 'purge_cache':
+            try:
+                self.cache.purge_expired()
+            except OSError:
+                pass
+
+    def maybe_respond(self, reason):
+        """Ask the model what to do about an incident. Call with the lock held; the model call runs in a thread."""
+        now = time.monotonic()
+        if not llm.configured() or self.responding or (self.last_response is not None and now - self.last_response < 30):
+            return
+        self.responding = True
+        self.last_response = now
+        threading.Thread(target=self.respond, args=(reason,), daemon=True).start()
+
+    def respond(self, reason):
+        try:
+            with self.lock:
+                snapshot = {'reason': reason, 'vitals': self.vitals.copy(), 'burnActive': self.burn.active(),
+                            'recentEvents': [event['title'] for event in list(self.events)[:8]]}
+            snapshot['topProcesses'] = responder.top_processes()
+            decision = responder.decide(snapshot)
+            with self.lock:
+                if decision is None:
+                    self.record_event('ai', 'AI responder unavailable', 'No valid decision came back. The thresholds still handle recovery.')
+                    return
+                action, why = decision
+                self.run_action(action)
+                self.record_event('ai', f'AI chose {action}', why)
+        finally:
+            self.responding = False
+
     def record_event(self, source, title, detail):
         self.events.appendleft({
             'time': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
@@ -242,6 +276,8 @@ class Pet:
                 'demo': self.demo.snapshot(), 'events': list(self.events),
                 'diarySource': self.diary_source, 'reportAvailable': report_available,
                 'trigger': self.trigger.snapshot(),
+                'history': list(self.history), 'burn': self.burn.snapshot(),
+                'ai': {'enabled': llm.configured()},
             }
 
     def latest_report(self):
@@ -290,6 +326,7 @@ class Pet:
                               f'{removed} removed. Free space changed from {before:,} to {disk.free:,} bytes.')
         if round(100 * disk.used / disk.total) >= 90:
             self.record_event('storage', 'Storage still needs attention', 'The volume is at least 90% full after checking the report cache.')
+            self.maybe_respond('disk')
         elif removed:
             self.record_event('storage', 'Storage pressure cleared', 'The volume is now below 90% full.')
 
@@ -303,22 +340,25 @@ class Pet:
             vitals, self.previous_cpu = sample_vitals(self.data_dir, self.previous_cpu)
             with self.lock:
                 self.vitals = vitals
+                self.history.append({'cpu': vitals['cpuPercent'], 'disk': vitals['diskPercent']})
                 transition = self.recovery.update(vitals['cpuPercent'])
                 if transition:
                     self.record_event('live CPU', f'Diary work {transition}', self.recovery.message)
+                if transition == 'paused':
+                    self.maybe_respond('cpu')
                 if transition == 'resumed':
                     self.trigger.enqueue('live', [
                         {'job': 'CPU at recovery', 'result': f"{vitals['cpuPercent']}%"},
                         {'job': 'Disk usage', 'result': f"{vitals['diskPercent']}%"},
                         {'job': 'Diary worker', 'result': 'Resumed after three cool samples'},
-                    ])
+                    ], [f"{event['title']}: {event['detail']}" for event in self.events if event['source'] == 'ai'][:3])
                 self.advance_demo(vitals)
                 self.check_storage()
 
     def note_loop(self, interval):
         while not self.stop.wait(interval):
             state = self.snapshot()
-            if state['recovery']['resting']:
+            if state['recovery']['resting'] or time.monotonic() < self.diary_hold_until:
                 continue
             text, source = write_note(state['vitals'])
             note = self.note_entry(text)
