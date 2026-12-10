@@ -28,13 +28,15 @@ Click **Simulate an overload** to queue three reports on the server. A fixed CPU
 
 Open <http://127.0.0.1:8000/developer/> to see live CPU and disk usage, the recovery action timeline and the simulation queue. Run the simulation and watch the timeline record the pause, the resume and the completed reports. A downloadable JSON report is available for 15 minutes when it can be cached.
 
+When Trigger.dev is configured, the same timeline shows the recap run ID and result after the reports finish. Match the ID in the Trigger.dev dashboard to see the run details.
+
 On a diary API failure, Frostbyte writes a built-in note and records when it starts using the fallback. It records when the model responds again. At 90% disk usage, Frostbyte checks its generated report cache, removes expired reports, and measures free space again. The cache holds up to five reports, and Frostbyte reports if the volume still needs attention.
 
 The dashboard can be viewed by anyone with access to the site. Its recovery feed contains aggregate readings and action summaries. The simulated workload is labelled in the timeline and uses an isolated queue.
 
 ## Run on exe.dev
 
-Clone the repository onto the VM and run `python3 server.py --host 0.0.0.0 --port 8000`. Point the VM's HTTPS proxy at port 8000. Open the URL on a phone and confirm the UI reflects live vitals. See the [exe.dev proxy docs](https://exe.dev/docs/proxy).
+Follow the [sponsor setup](docs/sponsor-setup.md) to run Frostbyte as a service on the VM, point its HTTPS proxy at port 8000, and connect the Trigger.dev recap task.
 
 ### Optional AI diary
 
