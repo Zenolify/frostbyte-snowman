@@ -168,6 +168,9 @@ class PetTests(unittest.TestCase):
                 if data:
                     self.assertEqual(data['payload']['source'], 'diagnosis')
                     self.assertEqual(data['payload']['evidence']['expiredReportCount'], 1)
+                    simulation = data['payload']['evidence']['simulation']
+                    self.assertIn('lastCpuPercent', simulation)
+                    self.assertNotIn('cpuPercent', simulation)
                     return {'id': 'run_agent'}
                 pet.stop.set()
                 return {'status': 'COMPLETED', 'output': {

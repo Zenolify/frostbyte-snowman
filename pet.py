@@ -254,6 +254,8 @@ class Pet:
 
     def diagnosis_evidence(self):
         with self.lock:
+            simulation = self.demo.snapshot()
+            simulation['lastCpuPercent'] = simulation.pop('cpuPercent')
             try:
                 expired = self.cache.count_expired()
             except OSError:
@@ -261,7 +263,7 @@ class Pet:
             evidence = {
                 'vitals': self.vitals.copy(),
                 'recovery': self.recovery.snapshot(),
-                'simulation': self.demo.snapshot(),
+                'simulation': simulation,
                 'recentEvents': [
                     {key: event[key] for key in ('source', 'title')}
                     for event in list(self.events)[:8]
