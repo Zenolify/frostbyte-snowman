@@ -32,6 +32,11 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == '/api/state':
             self.send_json(self.pet.snapshot())
+        elif path == '/api/diagnostics':
+            self.send_json(self.pet.diagnostics())
+        elif path == '/api/diagnostic-report':
+            report = self.pet.latest_report()
+            self.send_json(report or {'error': 'No recent report'}, 200 if report else 404)
         elif path.startswith('/api/'):
             self.send_json({'error': 'Unknown API route'}, 404)
         else:

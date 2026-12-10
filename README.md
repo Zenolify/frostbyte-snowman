@@ -20,9 +20,13 @@ When CPU is at or above 80% for two consecutive samples, Frostbyte pauses new di
 
 Click **Simulate an overload** to queue three reports on the server. A fixed CPU trace drives a separate instance of the same recovery policy. The reports stay queued during the pause, then run and display their results. The live panel continues showing measured host vitals throughout the demo.
 
-### Add a new automatic fix
+### Developer dashboard
 
-Define one symptom, one recovery action and one check that tells you it worked. Start with actions the app already owns. For example, if the diary provider fails, use the built-in note and record that the fallback was used. If storage is high, show an alert and identify the app's own cache or temporary files. A future cleanup can limit itself to a known cache directory and verify free space afterwards.
+Open <http://127.0.0.1:8000/developer/> to see live CPU and disk usage, the recovery action timeline and the simulation queue. Run the simulation and watch the timeline record the pause, the resume and the completed reports. A downloadable JSON report is available for 15 minutes when it can be cached.
+
+On a diary API failure, Frostbyte writes a built-in note and records when it starts using the fallback. It records when the model responds again. At 90% disk usage, Frostbyte checks its generated report cache, removes expired reports, and measures free space again. The cache holds up to five reports, and Frostbyte reports if the volume still needs attention.
+
+The dashboard can be viewed by anyone with access to the site. Its recovery feed contains aggregate readings and action summaries. The simulated workload is labelled in the timeline and uses an isolated queue.
 
 ## Run on exe.dev
 

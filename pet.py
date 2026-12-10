@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from diagnostics import ReportCache
+
 
 def read_cpu():
     try:
@@ -55,9 +57,12 @@ class Recovery:
         if not self.resting and self.hot_samples >= 2:
             self.resting = True
             self.message = 'Resting. Diary jobs paused while CPU load is high.'
+            return 'paused'
         elif self.resting and self.cool_samples >= 3:
             self.resting = False
             self.message = 'Cooled down. Diary jobs resumed.'
+            return 'resumed'
+        return None
 
     def snapshot(self):
         return {'resting': self.resting, 'message': self.message}
@@ -146,7 +151,7 @@ def write_note(vitals):
     base_url = os.environ.get('FROSTBYTE_LLM_BASE_URL', '').rstrip('/')
     model = os.environ.get('FROSTBYTE_LLM_MODEL')
     if not base_url or not model:
-        return fallback
+        return fallback, 'built-in'
 
     body = {
         'model': model,
@@ -159,16 +164,16 @@ def write_note(vitals):
     key = os.environ.get('FROSTBYTE_LLM_API_KEY')
     if key:
         headers['Authorization'] = f'Bearer {key}'
-    request = Request(f'{base_url}/chat/completions', data=json.dumps(body).encode(), headers=headers, method='POST')
     try:
+        request = Request(f'{base_url}/chat/completions', data=json.dumps(body).encode(), headers=headers, method='POST')
         with urlopen(request, timeout=5) as response:
             result = json.load(response)
         message = result['choices'][0]['message']['content']
         if isinstance(message, str) and message.strip():
-            return message.strip()[:220]
-        return fallback
+            return message.strip()[:220], 'model'
     except (OSError, ValueError, KeyError, IndexError, TypeError):
-        return fallback
+        pass
+    return fallback, 'fallback'
 
 
 class Pet:
@@ -181,6 +186,10 @@ class Pet:
         self.vitals, self.previous_cpu = sample_vitals(data_dir, None)
         self.recovery = Recovery()
         self.demo = RecoveryDemo()
+        self.events = deque(maxlen=25)
+        self.cache = ReportCache(data_dir / 'reports')
+        self.last_storage_check = None
+        self.diary_source = 'waiting'
         self.notes = deque(self.load_notes(), maxlen=5)
         if not self.notes:
             self.notes.appendleft(self.note_entry('I just woke up inside a snow globe. Is this thing on?'))
@@ -209,8 +218,76 @@ class Pet:
 
     def start_demo(self):
         with self.lock:
+            if not self.demo.pending:
+                self.record_event('demo', 'Three reports queued', 'The simulated CPU trace will drive this batch.')
             self.demo.start()
             return self.demo.snapshot()
+
+    def record_event(self, source, title, detail):
+        self.events.appendleft({
+            'time': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
+            'source': source, 'title': title, 'detail': detail,
+        })
+
+    def diagnostics(self):
+        with self.lock:
+            try:
+                report_available = self.cache.latest() is not None
+            except OSError:
+                report_available = False
+            return {
+                'vitals': self.vitals.copy(), 'recovery': self.recovery.snapshot(),
+                'demo': self.demo.snapshot(), 'events': list(self.events),
+                'diarySource': self.diary_source, 'reportAvailable': report_available,
+            }
+
+    def latest_report(self):
+        with self.lock:
+            try:
+                return self.cache.latest()
+            except OSError:
+                return None
+
+    def advance_demo(self, vitals):
+        before = self.demo.snapshot()['status']
+        self.demo.advance(vitals)
+        after = self.demo.snapshot()
+        if before == after['status']:
+            return
+        if after['status'] == 'paused':
+            self.record_event('demo', 'Report worker paused', 'Two high CPU samples. All reports stayed queued.')
+        elif after['status'] == 'running':
+            self.record_event('demo', 'Report worker resumed', 'Three cool CPU samples. The worker started processing its queue.')
+        elif after['status'] == 'finished':
+            self.record_event('demo', 'All three reports finished', 'The worker completed the original queue after recovering.')
+            if vitals['diskPercent'] < 90:
+                try:
+                    self.cache.save({'source': 'simulation', 'reports': after['completed']})
+                except OSError:
+                    self.record_event('storage', 'Report cache write failed', 'The report results are still available on the dashboard.')
+
+    def check_storage(self):
+        if self.vitals['diskPercent'] < 90:
+            self.last_storage_check = None
+            return
+        now = time.monotonic()
+        if self.last_storage_check is not None and now - self.last_storage_check < 60:
+            return
+        self.last_storage_check = now
+        try:
+            before = shutil.disk_usage(self.data_dir).free
+            removed = self.cache.purge_expired()
+            disk = shutil.disk_usage(self.data_dir)
+        except OSError:
+            self.record_event('storage', 'Cache cleanup failed', 'Check the data directory permissions and available space.')
+            return
+        if removed:
+            self.record_event('storage', 'Expired reports removed',
+                              f'{removed} removed. Free space changed from {before:,} to {disk.free:,} bytes.')
+        if round(100 * disk.used / disk.total) >= 90:
+            self.record_event('storage', 'Storage still needs attention', 'The volume is at least 90% full after checking the report cache.')
+        elif removed:
+            self.record_event('storage', 'Storage pressure cleared', 'The volume is now below 90% full.')
 
     def poke(self):
         with self.lock:
@@ -222,16 +299,25 @@ class Pet:
             vitals, self.previous_cpu = sample_vitals(self.data_dir, self.previous_cpu)
             with self.lock:
                 self.vitals = vitals
-                self.recovery.update(vitals['cpuPercent'])
-                self.demo.advance(vitals)
+                transition = self.recovery.update(vitals['cpuPercent'])
+                if transition:
+                    self.record_event('live CPU', f'Diary work {transition}', self.recovery.message)
+                self.advance_demo(vitals)
+                self.check_storage()
 
     def note_loop(self, interval):
         while not self.stop.wait(interval):
             state = self.snapshot()
             if state['recovery']['resting']:
                 continue
-            note = self.note_entry(write_note(state['vitals']))
+            text, source = write_note(state['vitals'])
+            note = self.note_entry(text)
             with self.lock:
+                if source == 'fallback' and self.diary_source != source:
+                    self.record_event('diary', 'Built-in note used', 'The model request failed. The diary continued with a built-in note.')
+                elif source == 'model' and self.diary_source == 'fallback':
+                    self.record_event('diary', 'Model response recovered', 'The diary received a model response again.')
+                self.diary_source = source
                 self.notes.appendleft(note)
                 notes = list(self.notes)
             temporary = self.notes_path.with_suffix('.tmp')

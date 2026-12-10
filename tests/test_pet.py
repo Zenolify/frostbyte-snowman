@@ -1,7 +1,11 @@
+import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from diagnostics import REPORT_LIFETIME
 from pet import Pet, Recovery, cpu_load, mood_for
 
 
@@ -61,3 +65,50 @@ class PetTests(unittest.TestCase):
             self.assertEqual(finished['queued'], 0)
             self.assertEqual(len(finished['completed']), 3)
             self.assertEqual(pet.start_demo()['completed'], [])
+
+    def test_dashboard_records_demo_and_offers_the_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pet = Pet(Path(directory))
+            pet.start_demo()
+            for _ in range(10):
+                pet.advance_demo(pet.vitals)
+            state = pet.diagnostics()
+            self.assertEqual([event['title'] for event in reversed(state['events'])], [
+                'Three reports queued', 'Report worker paused', 'Report worker resumed', 'All three reports finished',
+            ])
+            self.assertTrue(all(event['source'] == 'demo' for event in state['events']))
+            if pet.vitals['diskPercent'] < 90:
+                self.assertTrue(state['reportAvailable'])
+                self.assertEqual(len(pet.latest_report()['reports']), 3)
+
+    def test_storage_recovery_only_removes_expired_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pet = Pet(Path(directory))
+            pet.cache.save({'reports': []})
+            expired = next(pet.cache.path.iterdir())
+            old = time.time() - REPORT_LIFETIME - 60
+            os.utime(expired, (old, old))
+            unrelated = pet.cache.path / 'other.txt'
+            unrelated.write_text('keep', encoding='utf-8')
+            os.utime(unrelated, (old, old))
+            # Add a fresh report without invoking the normal retention cleanup.
+            fresh = pet.cache.path / ('recovery-' + 'f' * 32 + '.json')
+            fresh.write_text('{"reports": []}', encoding='utf-8')
+            pet.vitals['diskPercent'] = 95
+            pet.check_storage()
+            self.assertFalse(expired.exists())
+            self.assertTrue(fresh.exists())
+            self.assertEqual(unrelated.read_text(encoding='utf-8'), 'keep')
+            self.assertTrue(any(event['title'] == 'Expired reports removed' for event in pet.diagnostics()['events']))
+
+    def test_diary_failure_writes_a_fallback_note_and_records_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pet = Pet(Path(directory))
+            settings = {'FROSTBYTE_LLM_BASE_URL': 'https://example.invalid', 'FROSTBYTE_LLM_MODEL': 'test'}
+            with patch.dict(os.environ, settings), patch('pet.urlopen', side_effect=OSError), \
+                    patch.object(pet.stop, 'wait', side_effect=[False, True]):
+                pet.note_loop(1)
+            state = pet.diagnostics()
+            self.assertEqual(state['diarySource'], 'fallback')
+            self.assertEqual(state['events'][0]['title'], 'Built-in note used')
+            self.assertTrue(pet.notes_path.exists())
