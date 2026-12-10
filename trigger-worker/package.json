@@ -4,6 +4,6 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "dependencies": { "@trigger.dev/sdk": "4.9.4" },
-  "scripts": { "dev": "trigger.dev dev", "deploy": "trigger.dev deploy" },
+  "scripts": { "dev": "trigger.dev dev", "deploy": "trigger.dev deploy", "test": "node --experimental-strip-types --no-warnings recap.test.mts" },
   "devDependencies": { "trigger.dev": "4.9.4" }
 }
