@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 return new Set(new Uint32Array(a.data.buffer)).size>50
             }""")
         page.click('#poke')
-        expect(page.locator('#pokes')).to_contain_text('1 pets')
+        expect(page.locator('#pokes')).to_contain_text('1 pet')
         page.click('#edit')
         page.fill('[name=name]', 'Nimbus')
         page.fill('[name=watts]', '25')

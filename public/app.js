@@ -22,7 +22,7 @@ function toast(msg){
 }
 function mode(s){
   const items=Object.values(s.services),v=s.vitals,o=s.settings
-  if(items.some(i=>i.busy||i.incident.acted&&i.incident.since))return ['fix','Checking recovery']
+  if(items.some(i=>i.busy||i.incident.acted&&i.incident.since&&i.incident.until>Date.now()/1000+240))return ['fix','Checking recovery']
   if(v.cpuPercent>=o.cpu)return ['cpu','Working hard']
   if(v.memoryPercent>=o.ram)return ['ram','Memory is filling up']
   if(v.diskPercent>=o.disk)return ['disk','Running out of space']
@@ -37,6 +37,7 @@ function details(item){
   if(item.ms!=null)info.push(item.ms+' ms')
   const labels={streams:'streams',transcoding:'transcoding',assets:'photos & videos',newAssets:'new',activeJobs:'active jobs',failedJobs:'failed jobs',certificateDays:'days of TLS left',syncFailures:'sync errors'}
   for(const [k,v] of Object.entries(item.activity)){
+    if(k==='spotifyConfigured')info.push(v?'Spotify configured':'Spotify setup needed')
     if(k==='storageBytes')info.push(bytes(v)+' used')
     if(k==='lastSync')info.push('Last sync '+new Date(v*1000).toLocaleString())
     if(k==='jobsUnavailable')info.push('Job stats unavailable')
@@ -69,7 +70,7 @@ function render(){
     '<article><small>NETWORK</small><div class="metric">↓ '+bytes(s.network[0])+'/s</div><div class="sub">↑ '+bytes(s.network[1])+'/s · All interfaces</div></article>'
   $('services').innerHTML=services.map(([n,i])=>row(n,details(i),tag(i.ok==null?'Waiting':i.ok?'Online':'Failed',i.ok==null?'':i.ok?'good':'bad'))).join('')||'<p>No checks configured.</p>'
   $('notes').innerHTML=s.notes.map(i=>'<div class="row"><span>'+esc(i.text)+'</span><time>'+time(i.time)+'</time></div>').join('')
-  $('pokes').textContent=s.pokes+' pets'
+  $('pokes').textContent=s.pokes+(s.pokes===1?' pet':' pets')
   $('streak').textContent=age(p.streak)+' healthy'
   $('medals').innerHTML=[['First hello',s.pokes],['One hour healthy',p.streak>=3600],['First rescue',p.rescues],['100 XP',p.xp>=100]].map(([title,won])=>tag((won?'✓ ':'')+title,won?'won':'')).join('')
   if(page==='monitor'){
@@ -93,6 +94,8 @@ function render(){
     $('demo').disabled=s.demo.active
     $('worker').textContent=s.recovery.message+' Demo '+s.demo.status+' · '+s.demo.queued+' queued.'
     $('queue').innerHTML=s.demo.completed.map(i=>row(i.job,i.result)).join('')
+    $('reportLink').hidden=!diagnostic?.reportAvailable
+    $('trigger').textContent=diagnostic?.trigger?.status&&diagnostic.trigger.status!=='disabled'?'Trigger.dev · '+diagnostic.trigger.status+' '+(diagnostic.trigger.summary||''):''
     renderEvents()
   }
 }

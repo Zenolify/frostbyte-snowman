@@ -19,7 +19,7 @@ const scene = (() => {
     }
   }
   function draw(ms) {
-    const t=reduce.matches?0:ms/1000, hour=new Date().getHours()
+    const t=reduce.matches?1:ms/1000, hour=new Date().getHours()
     const night=light==='Night'||(light==='Auto'&&(hour<7||hour>=19))
     const [sky,haze,far,mid,deep,ground,shade,fur]=palettes[theme]
     const winter=theme==='winter', city=theme==='city', summer=theme==='summer'
@@ -183,7 +183,7 @@ const scene = (() => {
     c.restore()
   }
   function frame(t){
-    if(t-last>65){last=t;draw(t)}
+    if(!canvas.closest('section').hidden && t-last>(reduce.matches?240:65)){last=t;draw(t)}
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)

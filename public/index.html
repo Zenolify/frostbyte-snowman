@@ -42,7 +42,7 @@
 <article><div class="line"><h2>Recovery</h2><span id="checked"></span></div><p>Three failed checks open an incident. Two passing checks close it. Set container permissions locally in home.json.</p><div id="actions"></div></article>
 <div class="pair">
 <article><h2>Daily report</h2><p id="daily"></p><form id="ask"><input aria-label="Question" name="question" maxlength="500" placeholder="Why is my server slow?"><button class="primary">Ask</button></form><p id="answer" role="status"></p></article>
-<article><h2>Diary worker</h2><p id="worker"></p><button id="demo">Simulate overload</button><p>Runs three test reports in an isolated queue. Your services keep running.</p><div id="queue"></div></article>
+<article><h2>Diary worker</h2><p id="worker"></p><button id="demo">Simulate overload</button><p>Runs three test reports in an isolated queue. Your services keep running.</p><div id="queue"></div><p id="trigger"></p><a id="reportLink" href="/api/diagnostic-report" download="simulation.json" hidden>Download simulation results ↓</a></article>
 </div>
 <article><div class="line"><h2>Event log</h2><select id="filter" aria-label="Log filter"><option value="all">All events</option><option value="home">Host &amp; services</option><option value="pet">Worker &amp; demo</option></select></div><div id="events"></div></article>
 </section>

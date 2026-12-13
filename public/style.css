@@ -17,7 +17,7 @@ nav a.active{background:var(--tint);color:var(--blue)}
 h1,h2,h3{letter-spacing:-.04em;line-height:1.25}h1{font-size:clamp(26px,3.3vw,38px)}h2{font-size:20px}h3{margin-top:18px}
 small{font:bold 11px/1.8 ui-monospace,monospace;letter-spacing:.12em;color:var(--muted)}
 p{margin:12px 0;color:var(--muted)}
-button,select,input,.button{background:white;border:1px solid #cfdae3;border-radius:10px;padding:10px 14px;font:600 14px/1.35 inherit;font-family:inherit;font-weight:600;font-size:14px;color:inherit;max-width:100%;min-width:0}
+button,select,input,.button{background:white;border:1px solid #cfdae3;border-radius:10px;padding:10px 14px;line-height:1.35;font-family:inherit;font-weight:600;font-size:14px;color:inherit;max-width:100%;min-width:0}
 button,select,.button{cursor:pointer}
 button:hover,.button:hover,select:hover{border-color:var(--blue);color:var(--blue);background:var(--tint)}
 .primary,.primary:hover{color:white;background:var(--blue);border-color:var(--blue)}

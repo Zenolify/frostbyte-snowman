@@ -106,6 +106,11 @@ def check(spec):
                 conn.close()
         else:
             raw = request(port, path)
+            if kind == 'tinsel':
+                data = json.loads(raw)
+                if data.get('status') != 'ok':
+                    return item
+                item['activity']['spotifyConfigured'] = bool(data.get('spotifyConfigured'))
             if kind == 'nextcloud':
                 data = json.loads(raw)
                 if not data['installed'] or data.get('maintenance') or data.get('needsDbUpgrade'):

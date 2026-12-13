@@ -90,3 +90,49 @@ class HomeTests(unittest.TestCase):
             self.s.configure({'hat': 'crown'})
         self.s.configure({'theme': 'summer'})
         self.assertEqual(self.s.read('settings', {})['theme'], 'summer')
+
+    def test_tinsel_and_immich_metrics(self):
+        with patch.object(io, 'request', return_value=b'{"status":"ok","spotifyConfigured":false}'):
+            result = io.check({'port': 3000, 'kind': 'tinsel'})
+            self.assertTrue(result['ok'])
+            self.assertFalse(result['activity']['spotifyConfigured'])
+        replies = [b'{"res":"pong"}', b'{"photos":12,"videos":1,"usage":12345}', OSError()]
+        with patch.dict(os.environ, IMMICH_API_KEY='test'), patch.object(io, 'request', side_effect=replies):
+            result = io.check({'port': 2283, 'kind': 'immich', 'jobsPath': '/api/jobs'})
+            self.assertTrue(result['ok'])
+            self.assertEqual(result['activity']['assets'], 13)
+            self.assertTrue(result['activity']['jobsUnavailable'])
+
+    def test_maintenance_cancels_pending_action(self):
+        for _ in range(3):
+            self.sample()
+        with patch.object(io, 'inspect', return_value=('exited', 'summary')), patch.object(io, 'docker') as docker, \
+                patch.object(io, 'check', return_value={'ok': False, 'maintenance': True}):
+            self.s.recover('TV')
+            docker.assert_not_called()
+
+    def test_observe_only_reviews_once_without_changes(self):
+        self.spec['policy'] = 'observe'
+        for _ in range(3):
+            self.sample()
+        with patch.object(io, 'inspect', return_value=('running', '0 errors')) as inspect, \
+                patch.object(io, 'docker') as docker:
+            self.s.review('TV')
+            self.s.review('TV')
+            inspect.assert_called_once_with('player')
+            docker.assert_not_called()
+        self.assertEqual(self.s.snapshot()['events'][0][2], 'Container running')
+
+    def test_report_falls_back_when_ollama_is_offline(self):
+        self.sample(True)
+        self.s.model = 'example'
+        with patch.object(io, 'explain', side_effect=OSError):
+            self.assertIn('100.0%', self.s.report('How is the server?'))
+
+    def test_fresh_probes_required_after_restart(self):
+        for _ in range(3):
+            self.sample()
+        other = Station(self.pet, self.s.cfg)
+        self.addCleanup(other.db.close)
+        other.sample(self.pet.vitals, self.s.services, self.now)
+        self.assertFalse(other.eligible('TV', self.now, False))

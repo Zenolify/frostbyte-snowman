@@ -40,6 +40,9 @@ class Station:
         self.settings = self.read('settings', DEFAULTS.copy())
         self.progress = self.read('progress', dict(xp=0, streak=0, rescues=0, last=0))
         self.incidents = self.read('incidents', {})
+        # Keep the retry budget across restarts, but always require fresh evidence.
+        for incident in self.incidents.values():
+            incident.update(fails=0, good=0)
         self.daily = self.read('daily', None)
         self.services, self.peers, self.containers = {}, {}, {}
         self.busy = set()
@@ -87,6 +90,7 @@ class Station:
         if not inc['since'] and inc['fails'] >= 3:
             inc['since'] = now
             self.event(name, 'Three checks failed', item['detail'], True)
+            inc['review'] = True
         if inc['since'] and inc['good'] >= 2:
             if inc.get('acted'):
                 self.progress['rescues'] += 1
@@ -98,7 +102,7 @@ class Station:
         spec = self.specs.get(name, {})
         inc = self.incidents.get(name, {})
         return bool(spec.get('container') and spec.get('policy') in (('auto', 'approve') if manual else ('auto',))
-                    and name in self.services and not self.services[name].get('maintenance')
+                    and self.persist and name in self.services and not self.services[name].get('maintenance')
                     and inc.get('since') and inc['fails'] >= 3 and inc['attempts'] < 2
                     and now >= inc['until'] and now - self.last_check < 90
                     and (manual or not inc.get('blocked')) and name not in self.busy)
@@ -110,7 +114,7 @@ class Station:
                 raise ValueError('Recovery unavailable. Check the policy, failures and cooldown.')
             target = self.specs[name]['container']
             inc = self.incidents[name]
-            inc.update(attempts=inc['attempts'] + 1, until=now + 300)
+            inc.update(review=False, attempts=inc['attempts'] + 1, until=now + 300)
             self.save('incidents')
             self.busy.add(name)
         try:
@@ -123,8 +127,11 @@ class Station:
                     return 'No change. Review the container state.'
                 if not inc['since'] or inc['fails'] < 3 or self.services[name].get('maintenance'):
                     return 'Check status changed. No action taken.'
-            if io.check(self.specs[name])['ok']:
-                return 'Probe passed before action. No change.'
+            fresh = io.check(self.specs[name])
+            if fresh['ok'] or fresh.get('maintenance'):
+                with self.lock, self.db:
+                    self.event(name, 'Action cancelled', 'Fresh probe passed or service is in maintenance.')
+                return 'Probe changed before action. No change.'
             verb = 'restart' if status == 'running' else 'start'
             io.docker(verb, target)
             with self.lock, self.db:
@@ -219,6 +226,9 @@ class Station:
             summary += f". Disk usage change {(first[0] - now['diskFree']) / 1e9:+.2f} GB."
         summary += ' ' + ' '.join(f"{k} passed {v['percent']}% of {v['count']} checks." for k, v in checks.items())
         summary += ' ' + ' · '.join(' '.join(row) for row in recent)
+        summary += ' Current ' + ', '.join(
+            k + ' ' + (str(now[field]) + '%' if now[field] is not None else 'n/a')
+            for k, field in zip(labels, ('cpuPercent', 'memoryPercent', 'diskPercent'))) + '.'
         if self.model and question:
             try:
                 return io.explain(self.model, question, summary)
@@ -275,6 +285,21 @@ class Station:
                 self.peers, self.containers, self.docker = peers, rows, status
             self.pet.stop.wait(20)
 
+    def review(self, name):
+        with self.lock:
+            inc = self.incidents[name]
+            target = self.specs[name].get('container')
+            if not target or not inc.get('review') or not inc['since']:
+                return
+            inc['review'] = False
+        try:
+            status, detail = io.inspect(target)
+        except Exception:
+            status, detail = 'unavailable', 'Check Docker access and the configured name.'
+        with self.lock, self.db:
+            self.event(name, 'Container ' + status, detail)
+            self.save('incidents')
+
     def run(self):
         with ThreadPoolExecutor(max_workers=6) as pool:
             while not self.pet.stop.is_set():
@@ -284,6 +309,8 @@ class Station:
                     for name in readings:
                         with self.lock:
                             auto = self.eligible(name, time.time(), False)
+                        if not auto:
+                            self.review(name)
                         if auto:
                             try:
                                 self.recover(name)
