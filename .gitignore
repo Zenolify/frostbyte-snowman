@@ -4,3 +4,6 @@ node_modules/
 .trigger/
 .env
 .env.*
+home.json
+.venv/
+*.sqlite3*

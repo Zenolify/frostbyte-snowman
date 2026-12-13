@@ -1,6 +1,8 @@
 import json
 import os
 import shutil
+import sys
+import host_metrics
 import threading
 import time
 from collections import deque
@@ -13,6 +15,8 @@ from trigger_recovery import TriggerRecovery
 
 
 def read_cpu():
+    if sys.platform == 'win32':
+        return host_metrics.cpu()
     try:
         with Path('/proc/stat').open() as stats:
             ticks = [int(value) for value in stats.readline().split()[1:9]]
@@ -30,6 +34,8 @@ def cpu_load(previous, current):
 
 
 def uptime():
+    if sys.platform == 'win32':
+        return host_metrics.uptime(), 'server'
     try:
         return int(float(Path('/proc/uptime').read_text().split()[0])), 'server'
     except (OSError, IndexError, ValueError):
@@ -38,10 +44,10 @@ def uptime():
 
 PROCESS_STARTED = time.monotonic()
 MOODS = {
-    'cozy': 'All quiet in the snow globe.',
-    'busy': 'My little snow brain is working hard.',
+    'cozy': 'All quiet here. Time for another coffee.',
+    'busy': 'My little processor is working hard.',
     'melting': 'My brain is melting! Give me a moment to cool off.',
-    'hungry': 'The snowbank is getting full. I could use some free space.',
+    'hungry': 'The drive is getting full. I could use some free space.',
 }
 
 
@@ -138,8 +144,10 @@ def sample_vitals(data_dir, previous_cpu):
     disk = shutil.disk_usage(data_dir)
     disk_percent = round(100 * disk.used / disk.total)
     age, age_source = uptime()
+    ram, total = host_metrics.memory()
     return {
-        'cpuPercent': cpu,
+        'cpuPercent': cpu, 'memoryPercent': ram, 'memoryTotal': total,
+        'diskFree': disk.free, 'diskTotal': disk.total,
         'diskPercent': disk_percent,
         'uptimeSeconds': age,
         'uptimeSource': age_source,
@@ -157,7 +165,7 @@ def write_note(vitals):
     body = {
         'model': model,
         'messages': [
-            {'role': 'system', 'content': 'You are Frostbyte, a tiny winter snowman on a server. Write one playful diary sentence, at most 20 words, based only on the given vitals. Return plain text.'},
+            {'role': 'system', 'content': 'You are Frostbyte, a tiny companion on a server. Write one playful diary sentence, at most 20 words, based only on the given vitals. Return plain text.'},
             {'role': 'user', 'content': json.dumps(vitals)},
         ],
     }
@@ -194,7 +202,7 @@ class Pet:
         self.diary_source = 'waiting'
         self.notes = deque(self.load_notes(), maxlen=5)
         if not self.notes:
-            self.notes.appendleft(self.note_entry('I just woke up inside a snow globe. Is this thing on?'))
+            self.notes.appendleft(self.note_entry('I just woke up on your server. Is this thing on?'))
         self.pokes = 0
 
     def load_notes(self):
