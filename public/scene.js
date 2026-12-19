@@ -8,7 +8,7 @@ const scene = (() => {
     autumn:['#eab486','#ffe6b1','#bd7b6c','#904e4a','#66384b','#eeb266','#bf6447','#ba795a'],
     city:['#6957aa','#ff9895','#715397','#483775','#202c58','#4a5085','#29244e','#b8ecff']
   }
-  let theme='winter', action='coffee', hat='none', light='Auto', weather=true, pokeUntil=0
+  let theme='winter', action='coffee', hat='none', light='Auto', weather=false, pokeUntil=0
   let visible=false, timer, backdropKey='', lastHour=-1
   const backdrop=document.createElement('canvas')
   backdrop.width=canvas.width
@@ -211,6 +211,6 @@ const scene = (() => {
     },
     pat(){pokeUntil=performance.now()+1300;repaint()},
     daylight(){light=({Auto:'Day',Day:'Night',Night:'Auto'})[light];repaint();return light+' light'},
-    weather(){weather=!weather;repaint();return weather?'Weather on':'Weather off'}
+    weather(){weather=!weather;repaint();return weather}
   }
 })()

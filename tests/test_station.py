@@ -193,3 +193,10 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(self.s.history(30)['availability']['TV']['count'], 2)
         self.assertEqual(sum('avg(cpu)' in q for q in statements), 2)
         self.assertFalse(any('DELETE FROM' in q for q in statements))
+
+    def test_network_failure_does_not_stop_host_sampling(self):
+        with patch.object(host_metrics, 'network', side_effect=RuntimeError('adapter offline')):
+            self.s.pulse()
+        self.assertEqual(self.s.network, [None, None])
+        self.sample(True)
+        self.assertTrue(self.s.services['TV']['ok'])

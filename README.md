@@ -22,7 +22,7 @@ Frostbyte listens on loopback only. It has no public or guest view and does not 
 
 Host vitals update every second and service checks run roughly every 15 seconds, even with the browser closed. Network counters update every 15 seconds while idle and every two seconds while the companion is visible. Docker inventory and peer summaries are fetched on demand by Monitor or a full state request, at most once a minute across tabs. Recovery uses fresh checks independently of this display cache.
 
-Hidden tabs stop polling and drawing. Companion refreshes every five seconds. Monitor refreshes its status every 15 seconds and history every minute. Developer uses five seconds normally and one second during the recovery demo. Switch **Weather** off for a static scene between interactions and status changes. Reduced motion also uses static rendering.
+Hidden tabs stop polling and drawing. Companion refreshes every five seconds. Monitor checks for pending inventory every two seconds, then refreshes its status every 15 seconds and history every minute. Developer uses five seconds normally and one second during the recovery demo. The companion starts with **Motion off**. It redraws on a change of scene, mood, accessory or hour and when you pet it. Click **Motion off** to enable low-frame-rate weather and character animation for the current page. The browser’s reduced motion preference keeps the scene static.
 
 Storage covers the volume containing the data directory. Network totals include non-loopback virtual interfaces, which can count the same traffic twice. Charts average samples in time buckets. Unobserved time is excluded from availability.
 

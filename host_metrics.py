@@ -45,8 +45,15 @@ def memory():
                 return None, None
             total, free = info.total, info.available
         else:
-            fields = dict(line.split(':', 1) for line in Path('/proc/meminfo').read_text().splitlines())
-            total, free = [int(fields[k].split()[0]) * 1024 for k in ('MemTotal', 'MemAvailable')]
+            fields = {}
+            with Path('/proc/meminfo').open() as stream:
+                for line in stream:
+                    if line.startswith(('MemTotal:', 'MemAvailable:')):
+                        key, value = line.split(':', 1)
+                        fields[key] = int(value.split()[0]) * 1024
+                        if len(fields) == 2:
+                            break
+            total, free = fields['MemTotal'], fields['MemAvailable']
         return round(100 * (1 - free / total), 1), total
     except (OSError, IndexError, ValueError, KeyError, ZeroDivisionError):
         return None, None

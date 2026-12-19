@@ -65,22 +65,22 @@ function render(){
   document.body.dataset.theme=o.theme
   $('system').textContent=' · '+s.system
   if(page==='pet'){
-  const [action,mood]=mode(s)
-  if(document.activeElement!==$('theme'))$('theme').value=o.theme
-  $('eyebrow').textContent=s.system.toUpperCase()+'  /  UP '+age(v.uptimeSeconds).toUpperCase()
-  $('greeting').textContent=o.name+'’s '+({winter:'snow village',spring:'blossom garden',summer:'beach',autumn:'woodland',city:'server room'})[o.theme]
-  $('mood').textContent=mood
-  $('level').textContent='Lv '+(1+Math.floor(p.xp/60))+' · '+p.xp+' XP'
-  scene.set(o,action)
-  $('scene').setAttribute('aria-label',o.theme+' · '+o.name+' · '+mood)
-  const metrics=[['Processor',v.cpuPercent,'CPU'],['Memory',v.memoryPercent,bytes(v.memoryTotal)+' total'],['Storage',v.diskPercent,bytes(v.diskFree)+' free']]
-  $('cards').innerHTML=metrics.map(([n,value,sub])=>'<article><small>'+n.toUpperCase()+'</small><div class="metric">'+pct(value)+'</div><div class="track"><i style="width:'+(value||0)+'%"></i></div><div class="sub">'+sub+'</div></article>').join('')+
-    '<article><small>NETWORK</small><div class="metric">↓ '+bytes(s.network[0])+'/s</div><div class="sub">↑ '+bytes(s.network[1])+'/s · All interfaces</div></article>'
-  update('services',services.map(([n,i])=>row(n,details(i),tag(i.ok==null?'Waiting':i.ok?'Online':'Failed',i.ok==null?'':i.ok?'good':'bad'))).join('')||'<p>No checks configured.</p>')
-  update('notes',s.notes.map(i=>'<div class="row"><span>'+esc(i.text)+'</span><time>'+time(i.time)+'</time></div>').join(''))
-  $('pokes').textContent=s.pokes+(s.pokes===1?' pet':' pets')
-  $('streak').textContent=age(p.streak)+' healthy'
-  update('medals',[['First hello',s.pokes],['One hour healthy',p.streak>=3600],['First rescue',p.rescues],['100 XP',p.xp>=100]].map(([title,won])=>tag((won?'✓ ':'')+title,won?'won':'')).join(''))
+    const [action,mood]=mode(s)
+    if(document.activeElement!==$('theme'))$('theme').value=o.theme
+    $('eyebrow').textContent=s.system.toUpperCase()+'  /  UP '+age(v.uptimeSeconds).toUpperCase()
+    $('greeting').textContent=o.name+'’s '+({winter:'snow village',spring:'blossom garden',summer:'beach',autumn:'woodland',city:'server room'})[o.theme]
+    $('mood').textContent=mood
+    $('level').textContent='Lv '+(1+Math.floor(p.xp/60))+' · '+p.xp+' XP'
+    scene.set(o,action)
+    $('scene').setAttribute('aria-label',o.theme+' · '+o.name+' · '+mood)
+    const metrics=[['Processor',v.cpuPercent,'CPU'],['Memory',v.memoryPercent,bytes(v.memoryTotal)+' total'],['Storage',v.diskPercent,bytes(v.diskFree)+' free']]
+    $('cards').innerHTML=metrics.map(([n,value,sub])=>'<article><small>'+n.toUpperCase()+'</small><div class="metric">'+pct(value)+'</div><div class="track"><i style="width:'+(value||0)+'%"></i></div><div class="sub">'+sub+'</div></article>').join('')+
+      '<article><small>NETWORK</small><div class="metric">↓ '+bytes(s.network[0])+'/s</div><div class="sub">↑ '+bytes(s.network[1])+'/s · All interfaces</div></article>'
+    update('services',services.map(([n,i])=>row(n,details(i),tag(i.ok==null?'Waiting':i.ok?'Online':'Failed',i.ok==null?'':i.ok?'good':'bad'))).join('')||'<p>No checks configured.</p>')
+    update('notes',s.notes.map(i=>'<div class="row"><span>'+esc(i.text)+'</span><time>'+time(i.time)+'</time></div>').join(''))
+    $('pokes').textContent=s.pokes+(s.pokes===1?' pet':' pets')
+    $('streak').textContent=age(p.streak)+' healthy'
+    update('medals',[['First hello',s.pokes],['One hour healthy',p.streak>=3600],['First rescue',p.rescues],['100 XP',p.xp>=100]].map(([title,won])=>tag((won?'✓ ':'')+title,won?'won':'')).join(''))
   }
   if(page==='monitor'){
     $('docker').textContent=s.docker
@@ -175,7 +175,9 @@ async function refresh(){
   }finally{
     clearTimeout(timeout)
     if(id===requestId && !document.hidden){
-      const normal=view==='monitor'?15000:view==='developer' && state?.demo?.active?1000:5000
+      let normal=5000
+      if(view==='monitor')normal=state?.docker==='Checking'?2000:15000
+      if(view==='developer' && state?.demo?.active)normal=1000
       refreshTimer=setTimeout(refresh,failures?Math.min(60000,5000*2**failures):normal)
     }
   }
@@ -212,7 +214,11 @@ $('theme').onchange=e=>submit('settings',{theme:e.target.value})
 $('poke').onclick=()=>{scene.pat();submit('poke')}
 $('demo').onclick=()=>submit('demo')
 $('light').onclick=e=>e.target.textContent=scene.daylight()
-$('weather').onclick=e=>e.target.textContent=scene.weather()
+$('weather').onclick=e=>{
+  const on=scene.weather()
+  e.currentTarget.textContent=on?'Motion on':'Motion off'
+  e.currentTarget.setAttribute('aria-pressed',String(on))
+}
 $('full').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await $('world').requestFullscreen()}
   catch{toast('Full screen is unavailable in this browser.')}

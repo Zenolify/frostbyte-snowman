@@ -33,6 +33,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 const a=document.querySelector('canvas').getContext('2d').getImageData(0,0,400,148)
                 return new Set(new Uint32Array(a.data.buffer)).size>50
             }""")
+        # Count actual canvas copies. Force the motion preference for a deterministic test.
+        page.emulate_media(reduced_motion='no-preference')
+        expect(page.locator('#weather')).to_have_attribute('aria-pressed', 'false')
+        page.evaluate("""() => {
+            window.blits=0
+            const ctx=document.querySelector('canvas').getContext('2d')
+            const paint=ctx.drawImage.bind(ctx)
+            ctx.drawImage=(...args)=>{window.blits++;return paint(...args)}
+        }""")
+        page.wait_for_timeout(850)
+        assert page.evaluate('window.blits') == 0
+        page.click('#weather')
+        page.wait_for_function('window.blits >= 3')
+        print('Static mode: 0 recurring canvas copies. Optional motion resumed.')
         # Pause polling and rendering together. Simulate a hidden document deterministically.
         page.evaluate("""() => {
             window.hiddenForTest=true
@@ -54,6 +68,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 delete document.hidden
                 document.dispatchEvent(new Event('visibilitychange'))
             }""")
+        page.click('#weather')
+        expect(page.locator('#weather')).to_have_attribute('aria-pressed', 'false')
         page.click('#poke')
         expect(page.locator('#pokes')).to_contain_text('1 pet')
         page.click('#edit')

@@ -271,7 +271,11 @@ class Station:
         interval = 2 if now < self._watch_until else 15
         if self._network_at and now - self._network_at < interval:
             return
-        totals = host_metrics.network()
+        try:
+            totals = host_metrics.network()
+        except Exception:
+            # A failed optional counter must never stop CPU protection or the demo.
+            totals = None
         with self.lock:
             if self._network_previous and totals:
                 elapsed = now - self._network_at
