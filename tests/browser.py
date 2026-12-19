@@ -45,7 +45,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.wait_for_timeout(850)
         assert page.evaluate('window.blits') == 0
         page.click('#weather')
-        page.wait_for_function('window.blits >= 3')
+        for _ in range(30):
+            if page.evaluate('window.blits') >= 3:
+                break
+            page.wait_for_timeout(100)
+        assert page.evaluate('window.blits') >= 3
         print('Static mode: 0 recurring canvas copies. Optional motion resumed.')
         # Pause polling and rendering together. Simulate a hidden document deterministically.
         page.evaluate("""() => {
