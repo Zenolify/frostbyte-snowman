@@ -1,0 +1,31 @@
+{
+  "services": {
+    "Immich": {
+      "kind": "immich",
+      "port": 2283,
+      "container": "immich_server",
+      "policy": "observe",
+      "jobsPath": "/api/jobs"
+    },
+    "Jellyfin": {
+      "kind": "jellyfin",
+      "port": 8096
+    },
+    "Nextcloud": {
+      "kind": "nextcloud",
+      "port": 8080
+    },
+    "Caddy website": {
+      "kind": "caddy",
+      "port": 443,
+      "domain": "example.org",
+      "path": "/"
+    },
+    "Tinsel FM": {
+      "kind": "tinsel",
+      "port": 3000
+    }
+  },
+  "peers": {},
+  "sendDaily": false
+}
