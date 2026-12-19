@@ -8,7 +8,11 @@ const scene = (() => {
     autumn:['#eab486','#ffe6b1','#bd7b6c','#904e4a','#66384b','#eeb266','#bf6447','#ba795a'],
     city:['#6957aa','#ff9895','#715397','#483775','#202c58','#4a5085','#29244e','#b8ecff']
   }
-  let theme='winter', action='coffee', hat='none', light='Auto', weather=true, pokeUntil=0, last=0
+  let theme='winter', action='coffee', hat='none', light='Auto', weather=true, pokeUntil=0
+  let visible=false, timer, backdropKey='', lastHour=-1
+  const backdrop=document.createElement('canvas')
+  backdrop.width=canvas.width
+  backdrop.height=canvas.height
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
   const rect=(x,y,w,h,col)=>{ c.fillStyle=col; c.fillRect(Math.round(x),Math.round(y),w,h) }
   const seed=i=>Math.abs(Math.sin(i*345.8+17)*2593)%1
@@ -23,86 +27,92 @@ const scene = (() => {
     const night=light==='Night'||(light==='Auto'&&(hour<7||hour>=19))
     const [sky,haze,far,mid,deep,ground,shade,fur]=palettes[theme]
     const winter=theme==='winter', city=theme==='city', summer=theme==='summer'
-    const gradient=c.createLinearGradient(0,0,0,98)
-    gradient.addColorStop(0,night?'#101736':sky)
-    gradient.addColorStop(1,night?(city?'#af498e':'#738bba'):haze)
-    rect(0,0,400,148,gradient)
-    if(night) for(let i=0;i<86;i++) rect(seed(i)*400,seed(i+90)*72,1,1,i%4?'#ffffffaa':'white')
-    disk(89,31,13,night?'#fff2c9':'#fff4ad')
-    if(night) disk(94,27,11,'#192447')
-    for(let i=0;i<9;i++){
-      const x=(i*83+t*(i%3+1))%500-64,y=12+seed(i)*46
-      for(let k=0;k<5;k++) rect(x+k*8,y+(k%3)*2,11+2*k,7-k,night?'#aeccff30':'#ffffff69')
-    }
-    for(let layer=0;layer<2;layer++){
-      for(let x=0;x<400;x+=2){
-        const y=Math.round(68+layer*16+11*Math.sin(x/22+layer*7)+5*Math.sin(x/9+layer*3)+seed(x)*3)
-        rect(x,y,2,110-y,layer?mid:far)
-        if(winter&&!layer&&y<68)rect(x,y,2,Math.round((69-y)*.7),'#def2ff')
+    // Keep one 400 × 148 background. Only the companion and particles animate.
+    const key=theme+night
+    if(key!==backdropKey){
+      backdropKey=key
+      const gradient=c.createLinearGradient(0,0,0,98)
+      gradient.addColorStop(0,night?'#101736':sky)
+      gradient.addColorStop(1,night?(city?'#af498e':'#738bba'):haze)
+      rect(0,0,400,148,gradient)
+      if(night) for(let i=0;i<86;i++) rect(seed(i)*400,seed(i+90)*72,1,1,i%4?'#ffffffaa':'white')
+      disk(89,31,13,night?'#fff2c9':'#fff4ad')
+      if(night) disk(94,27,11,'#192447')
+      for(let i=0;i<9;i++){
+        const x=(i*83+t*(i%3+1))%500-64,y=12+seed(i)*46
+        for(let k=0;k<5;k++) rect(x+k*8,y+(k%3)*2,11+2*k,7-k,night?'#aeccff30':'#ffffff69')
       }
-    }
-    if(city){
-      for(let i=0;i<24;i++){
-        const x=i*18-10,y=22+Math.floor(seed(i)*60)
-        rect(x,y,17,110-y,deep); rect(x+4,y-4,9,5,deep)
-        rect(x+9,y-11,1,10,deep);rect(x+9,y-11,1,1,'#ff499c')
-        for(let j=0;j<10;j++)for(let k=0;k<3;k++)
-          if(seed(i*35+j*3+k)>.4)rect(x+2+k*5,y+4+j*7,3,3,(i+j)%2?'#ee72db':'#62e9ff')
-      }
-    }
-    if(summer){
-      rect(0,78,400,36,mid)
-      for(let j=0;j<95;j++)rect((seed(j)*400+t*4)%400,79+seed(j+87)*29,4+j%11,1,'#98f2fc')
-      rect(0,106,400,4,'#fff7cd')
-    }
-    rect(0,110,400,38,ground)
-    for(let i=0;i<94;i++)rect(seed(i)*400,111+seed(i+27)*37,2+i%7,1,shade)
-    function tree(x,y,h){
-      rect(x-2,y-h,5,h,'#583953')
-      if(winter){
-        for(let i=0;i<3;i++)for(let j=0;j<h*.45;j+=2){
-          const w=Math.round(j*.62)
-          rect(x-w,y-h+i*h*.23+j,2*w+1,3,j<h*.32?'#cdeafa':deep)
-        }
-      }else if(summer){
-        for(let q=-1;q<=1;q+=2)for(let j=0;j<20;j++)
-          rect(x+q*j,y-h+Math.pow(j-9,2)*.08,3,5,'#288778')
-      }else{
-        for(let j=0;j<7;j++){
-          const a=j*.9,dx=x+Math.cos(a)*h*.22,dy=y-h*.75+Math.sin(a)*h*.18
-          disk(dx,dy,Math.round(h*.18),theme==='spring'?(j<3?'#de7fa2':'#ffc6db'):(j<3?'#b23d33':'#f48138'))
+      for(let layer=0;layer<2;layer++){
+        for(let x=0;x<400;x+=2){
+          const y=Math.round(68+layer*16+11*Math.sin(x/22+layer*7)+5*Math.sin(x/9+layer*3)+seed(x)*3)
+          rect(x,y,2,110-y,layer?mid:far)
+          if(winter&&!layer&&y<68)rect(x,y,2,Math.round((69-y)*.7),'#def2ff')
         }
       }
-    }
-    if(!city){
-      for(const x of [8,38,65,103,142,265,291,335,369,393]){
-        if(!summer||x<80||x>320)tree(x,111,Math.round(30+seed(x)*53))
+      if(city){
+        for(let i=0;i<24;i++){
+          const x=i*18-10,y=22+Math.floor(seed(i)*60)
+          rect(x,y,17,110-y,deep); rect(x+4,y-4,9,5,deep)
+          rect(x+9,y-11,1,10,deep);rect(x+9,y-11,1,1,'#ff499c')
+          for(let j=0;j<10;j++)for(let k=0;k<3;k++)
+            if(seed(i*35+j*3+k)>.4)rect(x+2+k*5,y+4+j*7,3,3,(i+j)%2?'#ee72db':'#62e9ff')
+        }
       }
-      if(!summer){
-        for(const x of [74,275,315]){
-          rect(x,87,38,25,'#774859');rect(x+4,90,30,22,'#a96655')
-          rect(x+25,67,5,17,'#663946')
-          for(let j=0;j<3;j++)disk(x+27+Math.sin(t+j)*3,64-((t*5+j*7)%21),2+j,'#f4fcff80')
-          for(let j=0;j<18;j++){
-            rect(x+19-j*1.45,71+j,Math.round(3+j*2.9),2,deep)
-            rect(x+18-j*1.4,70+j,5,2,winter?'white':shade)
-            rect(x+18+j*1.4,70+j,5,2,winter?'white':shade)
+      if(summer){
+        rect(0,78,400,36,mid)
+        for(let j=0;j<95;j++)rect((seed(j)*400+t*4)%400,79+seed(j+87)*29,4+j%11,1,'#98f2fc')
+        rect(0,106,400,4,'#fff7cd')
+      }
+      rect(0,110,400,38,ground)
+      for(let i=0;i<94;i++)rect(seed(i)*400,111+seed(i+27)*37,2+i%7,1,shade)
+      function tree(x,y,h){
+        rect(x-2,y-h,5,h,'#583953')
+        if(winter){
+          for(let i=0;i<3;i++)for(let j=0;j<h*.45;j+=2){
+            const w=Math.round(j*.62)
+            rect(x-w,y-h+i*h*.23+j,2*w+1,3,j<h*.32?'#cdeafa':deep)
           }
-          for(let j=0;j<3;j++)rect(x+6+j*10,95,6,j===1?17:8,j===1?deep:'#ffc764')
+        }else if(summer){
+          for(let q=-1;q<=1;q+=2)for(let j=0;j<20;j++)
+            rect(x+q*j,y-h+Math.pow(j-9,2)*.08,3,5,'#288778')
+        }else{
+          for(let j=0;j<7;j++){
+            const a=j*.9,dx=x+Math.cos(a)*h*.22,dy=y-h*.75+Math.sin(a)*h*.18
+            disk(dx,dy,Math.round(h*.18),theme==='spring'?(j<3?'#de7fa2':'#ffc6db'):(j<3?'#b23d33':'#f48138'))
+          }
         }
       }
-    }else{
-      for(const x of [5,37,101,263,318,369]){
-        rect(x,57,24,59,'#191937');rect(x,57,24,2,'#e964fd')
-        for(let y=62;y<115;y+=6){rect(x+2,y,20,4,'#38325a');rect(x+4,y+1,3,1,'#61ffff')}
+      if(!city){
+        for(const x of [8,38,65,103,142,265,291,335,369,393]){
+          if(!summer||x<80||x>320)tree(x,111,Math.round(30+seed(x)*53))
+        }
+        if(!summer){
+          for(const x of [74,275,315]){
+            rect(x,87,38,25,'#774859');rect(x+4,90,30,22,'#a96655')
+            rect(x+25,67,5,17,'#663946')
+            for(let j=0;j<3;j++)disk(x+27+Math.sin(t+j)*3,64-((t*5+j*7)%21),2+j,'#f4fcff80')
+            for(let j=0;j<18;j++){
+              rect(x+19-j*1.45,71+j,Math.round(3+j*2.9),2,deep)
+              rect(x+18-j*1.4,70+j,5,2,winter?'white':shade)
+              rect(x+18+j*1.4,70+j,5,2,winter?'white':shade)
+            }
+            for(let j=0;j<3;j++)rect(x+6+j*10,95,6,j===1?17:8,j===1?deep:'#ffc764')
+          }
+        }
+      }else{
+        for(const x of [5,37,101,263,318,369]){
+          rect(x,57,24,59,'#191937');rect(x,57,24,2,'#e964fd')
+          for(let y=62;y<115;y+=6){rect(x+2,y,20,4,'#38325a');rect(x+4,y+1,3,1,'#61ffff')}
+        }
+        for(let j=0;j<14;j++)rect(j*31,113,1,35,'#9a66ce')
       }
-      for(let j=0;j<14;j++)rect(j*31,113,1,35,'#9a66ce')
-    }
-    if(night){
-      rect(0,0,400,148,'#0c174555')
-      if(!city&&!summer)for(const x of [74,275,315])for(const k of [6,26])rect(x+k,95,6,8,'#ffcf7a')
-    }
-    for(let j=0;j<10;j++)rect(171+j%2*3,110+j,58-j%2*6,1,'#16264643')
+      if(night){
+        rect(0,0,400,148,'#0c174555')
+        if(!city&&!summer)for(const x of [74,275,315])for(const k of [6,26])rect(x+k,95,6,8,'#ffcf7a')
+      }
+      for(let j=0;j<10;j++)rect(171+j%2*3,110+j,58-j%2*6,1,'#16264643')
+      backdrop.getContext('2d').drawImage(canvas,0,0)
+    }else c.drawImage(backdrop,0,0)
     if(weather)for(let i=0;i<75;i++){
       const x=(seed(i)*410+Math.sin(t+i)*5)%400,y=(seed(137+i)*150+t*(city?47:7+i%8))%149
       if(summer){if(y>77&&y<107)rect(x,y,2,1,'white')}
@@ -182,15 +192,25 @@ const scene = (() => {
     }
     c.restore()
   }
-  function frame(t){
-    if(!canvas.closest('section').hidden && t-last>(reduce.matches?240:65)){last=t;draw(t)}
-    requestAnimationFrame(frame)
+  function repaint(){
+    clearTimeout(timer)
+    if(!visible || document.hidden)return
+    const now=performance.now()
+    lastHour=new Date().getHours()
+    draw(now)
+    // A static scene needs just one more paint when the pet interaction expires.
+    if(!reduce.matches && weather)timer=setTimeout(repaint,160)
+    else if(now<pokeUntil)timer=setTimeout(repaint,Math.ceil(pokeUntil-now))
   }
-  requestAnimationFrame(frame)
+  reduce.addEventListener('change',repaint)
   return {
-    set(s,mode){theme=s.theme;hat=s.hat;action=mode},
-    pat(){pokeUntil=performance.now()+1300},
-    daylight(){light=({Auto:'Day',Day:'Night',Night:'Auto'})[light];return light+' light'},
-    weather(){weather=!weather;return weather?'Weather on':'Weather off'}
+    visible(on){visible=on;repaint()},
+    set(s,mode){
+      if(theme===s.theme && hat===s.hat && action===mode && lastHour===new Date().getHours())return
+      theme=s.theme;hat=s.hat;action=mode;repaint()
+    },
+    pat(){pokeUntil=performance.now()+1300;repaint()},
+    daylight(){light=({Auto:'Day',Day:'Night',Night:'Auto'})[light];repaint();return light+' light'},
+    weather(){weather=!weather;repaint();return weather?'Weather on':'Weather off'}
   }
 })()

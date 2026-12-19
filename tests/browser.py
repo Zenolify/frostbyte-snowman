@@ -33,6 +33,27 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 const a=document.querySelector('canvas').getContext('2d').getImageData(0,0,400,148)
                 return new Set(new Uint32Array(a.data.buffer)).size>50
             }""")
+        # Pause polling and rendering together. Simulate a hidden document deterministically.
+        page.evaluate("""() => {
+            window.hiddenForTest=true
+            Object.defineProperty(document,'hidden',{configurable:true,get:()=>window.hiddenForTest})
+            document.dispatchEvent(new Event('visibilitychange'))
+            window.pausedRequests=0
+            window.pausedPaints=0
+            const fetch0=window.fetch
+            window.fetch=(...args)=>{if(window.hiddenForTest)window.pausedRequests++;return fetch0(...args)}
+            const ctx=document.querySelector('canvas').getContext('2d')
+            const paint=ctx.drawImage.bind(ctx)
+            ctx.drawImage=(...args)=>{if(window.hiddenForTest)window.pausedPaints++;return paint(...args)}
+        }""")
+        page.wait_for_timeout(5250)
+        assert page.evaluate('() => [window.pausedRequests,window.pausedPaints]') == [0, 0]
+        with page.expect_response(lambda r: '/api/state?view=pet' in r.url):
+            page.evaluate("""() => {
+                window.hiddenForTest=false
+                delete document.hidden
+                document.dispatchEvent(new Event('visibilitychange'))
+            }""")
         page.click('#poke')
         expect(page.locator('#pokes')).to_contain_text('1 pet')
         page.click('#edit')

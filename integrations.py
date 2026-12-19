@@ -147,6 +147,8 @@ def containers():
     fmt = '{{json .}}'
     rows = {s['Names']: dict(status=s['Status'], state=s['State'])
             for s in map(json.loads, docker('ps', '-a', '--format', fmt).splitlines())}
+    if not any(item['state'] in ('running', 'paused', 'restarting') for item in rows.values()):
+        return rows
     for row in map(json.loads, docker('stats', '--no-stream', '--format', fmt).splitlines()):
         if row['Name'] in rows:
             rows[row['Name']].update(cpu=row['CPUPerc'], memory=row['MemUsage'], network=row['NetIO'])

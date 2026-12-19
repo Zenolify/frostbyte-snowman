@@ -6,9 +6,16 @@ const age=n=>n>=86400?Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h':n>=3600
 const time=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
 const row=(title,info,end='')=>'<div class="row"><div><b>'+esc(title)+'</b><div class="sub">'+esc(info)+'</div></div>'+end+'</div>'
 const tag=(s,cls='')=>'<span class="tag '+cls+'">'+esc(s)+'</span>'
-let state, days=1, page, diagnostic, toastTimer, refreshing=false
-async function api(path,body){
-  const res=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'})
+let state, days=1, page, diagnostic, toastTimer, refreshTimer, chartTimer, failures=0
+let requestId=0, currentRequest, activeChart
+const fragments=new Map()
+function update(id,html){
+  if(fragments.get(id)===html)return
+  fragments.set(id,html)
+  $(id).innerHTML=html
+}
+async function api(path,body,signal){
+  const res=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal})
   if(!res.headers.get('Content-Type')?.includes('application/json'))throw Error('Request failed ('+res.status+')')
   const data=await res.json()
   if(!res.ok)throw Error(data.error||'Request failed')
@@ -47,7 +54,6 @@ function details(item){
 }
 function render(){
   const s=state,v=s.vitals,o=s.settings,p=s.progress,services=Object.entries(s.services)
-  const [action,mood]=mode(s)
   const stale=s.lastCheck&&Date.now()/1000-s.lastCheck>90
   const warnings=[...s.alerts,...services.filter(([,i])=>i.incident.since).map(([n])=>n+' incident')]
   if(!s.persisted)warnings.push('History write failed')
@@ -58,6 +64,8 @@ function render(){
   $('live').className='tag '+(warnings.length?'bad':'good')
   document.body.dataset.theme=o.theme
   $('system').textContent=' · '+s.system
+  if(page==='pet'){
+  const [action,mood]=mode(s)
   if(document.activeElement!==$('theme'))$('theme').value=o.theme
   $('eyebrow').textContent=s.system.toUpperCase()+'  /  UP '+age(v.uptimeSeconds).toUpperCase()
   $('greeting').textContent=o.name+'’s '+({winter:'snow village',spring:'blossom garden',summer:'beach',autumn:'woodland',city:'server room'})[o.theme]
@@ -68,15 +76,16 @@ function render(){
   const metrics=[['Processor',v.cpuPercent,'CPU'],['Memory',v.memoryPercent,bytes(v.memoryTotal)+' total'],['Storage',v.diskPercent,bytes(v.diskFree)+' free']]
   $('cards').innerHTML=metrics.map(([n,value,sub])=>'<article><small>'+n.toUpperCase()+'</small><div class="metric">'+pct(value)+'</div><div class="track"><i style="width:'+(value||0)+'%"></i></div><div class="sub">'+sub+'</div></article>').join('')+
     '<article><small>NETWORK</small><div class="metric">↓ '+bytes(s.network[0])+'/s</div><div class="sub">↑ '+bytes(s.network[1])+'/s · All interfaces</div></article>'
-  $('services').innerHTML=services.map(([n,i])=>row(n,details(i),tag(i.ok==null?'Waiting':i.ok?'Online':'Failed',i.ok==null?'':i.ok?'good':'bad'))).join('')||'<p>No checks configured.</p>'
-  $('notes').innerHTML=s.notes.map(i=>'<div class="row"><span>'+esc(i.text)+'</span><time>'+time(i.time)+'</time></div>').join('')
+  update('services',services.map(([n,i])=>row(n,details(i),tag(i.ok==null?'Waiting':i.ok?'Online':'Failed',i.ok==null?'':i.ok?'good':'bad'))).join('')||'<p>No checks configured.</p>')
+  update('notes',s.notes.map(i=>'<div class="row"><span>'+esc(i.text)+'</span><time>'+time(i.time)+'</time></div>').join(''))
   $('pokes').textContent=s.pokes+(s.pokes===1?' pet':' pets')
   $('streak').textContent=age(p.streak)+' healthy'
-  $('medals').innerHTML=[['First hello',s.pokes],['One hour healthy',p.streak>=3600],['First rescue',p.rescues],['100 XP',p.xp>=100]].map(([title,won])=>tag((won?'✓ ':'')+title,won?'won':'')).join('')
+  update('medals',[['First hello',s.pokes],['One hour healthy',p.streak>=3600],['First rescue',p.rescues],['100 XP',p.xp>=100]].map(([title,won])=>tag((won?'✓ ':'')+title,won?'won':'')).join(''))
+  }
   if(page==='monitor'){
     $('docker').textContent=s.docker
-    $('containers').innerHTML=Object.entries(s.containers).map(([n,i])=>row(n,[i.status,i.cpu&&'CPU '+i.cpu,i.memory&&'RAM '+i.memory,i.network&&'Net '+i.network].filter(Boolean).join(' · '),tag(i.state,i.state==='running'?'good':''))).join('')||'<p>No container readings.</p>'
-    $('peers').innerHTML=Object.entries(s.peers).map(([n,i])=>row(n,i?'CPU '+pct(i.cpu)+' · RAM '+pct(i.ram)+' · Disk '+pct(i.disk)+' · '+i.services+' online':'Unavailable')).join('')||'<p>Add local forwarded ports in home.json to monitor other servers.</p>'
+    update('containers',Object.entries(s.containers).map(([n,i])=>row(n,[i.status,i.cpu&&'CPU '+i.cpu,i.memory&&'RAM '+i.memory,i.network&&'Net '+i.network].filter(Boolean).join(' · '),tag(i.state,i.state==='running'?'good':''))).join('')||'<p>No container readings.</p>')
+    update('peers',Object.entries(s.peers).map(([n,i])=>row(n,i?'CPU '+pct(i.cpu)+' · RAM '+pct(i.ram)+' · Disk '+pct(i.disk)+' · '+i.services+' online':'Unavailable')).join('')||'<p>Add local forwarded ports in home.json to monitor other servers.</p>')
     const kwh=o.watts*168/1000
     $('cost').textContent=o.watts&&o.tariff?kwh.toFixed(2)+' kWh · £'+(kwh*o.tariff/100).toFixed(2)+' per week at '+o.watts+' W and '+o.tariff+'p/kWh.':'Enter average power and your tariff for a weekly estimate.'
   }
@@ -93,7 +102,7 @@ function render(){
     $('ask').querySelector('button').textContent=s.model?'Ask local AI':'Generate current report'
     $('demo').disabled=s.demo.active
     $('worker').textContent=s.recovery.message+' Demo '+s.demo.status+' · '+s.demo.queued+' queued.'
-    $('queue').innerHTML=s.demo.completed.map(i=>row(i.job,i.result)).join('')
+    update('queue',s.demo.completed.map(i=>row(i.job,i.result)).join(''))
     $('reportLink').hidden=!diagnostic?.reportAvailable
     $('trigger').textContent=diagnostic?.trigger?.status&&diagnostic.trigger.status!=='disabled'?'Trigger.dev · '+diagnostic.trigger.status+' '+(diagnostic.trigger.summary||''):''
     renderEvents()
@@ -101,13 +110,23 @@ function render(){
 }
 function renderEvents(){
   const filter=$('filter').value
-  const all=filter==='pet'?[]:state.events.map(([t,...a])=>[t*1000,...a])
+  const all=filter==='pet'?[]:(state?.events||[]).map(([t,...a])=>[t*1000,...a])
   if(filter!=='home')for(const e of diagnostic?.events||[])all.push([Date.parse(e.time),e.source,e.title,e.detail])
-  $('events').innerHTML=all.sort((a,b)=>b[0]-a[0]).map(([t,n,title,d])=>row(n+' · '+title,d,'<time>'+new Date(t).toLocaleString()+'</time>')).join('')||'<p>No matching events yet.</p>'
+  update('events',all.sort((a,b)=>b[0]-a[0]).map(([t,n,title,d])=>row(n+' · '+title,d,'<time>'+new Date(t).toLocaleString()+'</time>')).join('')||'<p>No matching events yet.</p>')
 }
 async function charts(){
-  const selected=days, h=await api('history?days='+selected)
-  if(selected!==days)return
+  clearTimeout(chartTimer)
+  activeChart?.abort()
+  if(document.hidden || page!=='monitor')return
+  const controller=activeChart=new AbortController()
+  const selected=days
+  let h
+  try {h=await api('history?days='+selected,null,controller.signal)}
+  catch(e){if(!controller.signal.aborted)toast(e.message);return}
+  finally{
+    if(activeChart===controller && !document.hidden && page==='monitor')chartTimer=setTimeout(charts,60000)
+  }
+  if(activeChart!==controller || page!=='monitor' || document.hidden || selected!==days)return
   const end=Date.now()/1000, start=end-selected*86400
   const date=t=>days===1?time(t*1000):new Date(t*1000).toLocaleDateString()
   $('charts').innerHTML=['CPU','Memory','Storage','Network'].map((name,index)=>{
@@ -129,28 +148,50 @@ async function charts(){
     const values=sets.map(j=>format(h.points.at(-1)?.[j])).join(' ↑ ')
     return '<article><div class="line"><h2>'+name+'</h2><span>'+(index===3?'↓ ':'')+values+'</span></div><svg viewBox="0 0 400 120" role="img" aria-label="'+name+' over '+days+' days"><path d="M0 6H400 M0 60H400 M0 114H400" stroke="#dbe3ec"/>'+lines+'</svg><div class="axis"><span>'+date(start)+'</span><span>Scale 0 – '+format(max)+'</span><span>Now</span></div></article>'
   }).join('')
-  $('availability').innerHTML=Object.entries(h.availability).map(([name,r])=>row(name,r.count+' checks · '+(r.latency==null?'No response':r.latency+' ms average'),tag(r.percent+'%',r.percent===100?'good':''))).join('')||'<p>Waiting for checks…</p>'
+  update('availability',Object.entries(h.availability).map(([name,r])=>row(name,r.count+' checks · '+(r.latency==null?'No response':r.latency+' ms average'),tag(r.percent+'%',r.percent===100?'good':''))).join('')||'<p>Waiting for checks…</p>')
 }
 async function refresh(){
-  if(refreshing)return
-  refreshing=true
+  clearTimeout(refreshTimer)
+  currentRequest?.abort()
+  const id=++requestId
+  if(document.hidden)return
+  const view=page, controller=currentRequest=new AbortController()
+  const timeout=setTimeout(()=>controller.abort(),12000)
   try{
-    state=await api('state')
-    if(page==='developer')diagnostic=await api('diagnostics')
+    const next=await api('state?view='+view,null,controller.signal)
+    const diagnostics=view==='developer'?await api('diagnostics',null,controller.signal):null
+    if(id!==requestId)return
+    state=next
+    diagnostic=diagnostics
     render()
+    failures=0
   }catch(error){
+    if(id!==requestId)return
+    failures=Math.min(4,failures+1)
     $('live').textContent='Offline'
     $('live').className='tag bad'
     $('warning').hidden=false
     $('warning').textContent='Readings may be stale. '+error.message
-  }finally{refreshing=false}
+  }finally{
+    clearTimeout(timeout)
+    if(id===requestId && !document.hidden){
+      const normal=view==='monitor'?15000:view==='developer' && state?.demo?.active?1000:5000
+      refreshTimer=setTimeout(refresh,failures?Math.min(60000,5000*2**failures):normal)
+    }
+  }
+}
+function syncView(){
+  scene.visible(page==='pet' && !document.hidden)
+  clearTimeout(chartTimer)
+  activeChart?.abort()
+  if(page==='monitor' && !document.hidden)charts()
+  refresh()
 }
 function navigate(){
   page=['monitor','developer'].includes(location.hash.slice(1))?location.hash.slice(1):'pet'
   document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==page)
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+page))
-  if(page==='monitor')charts().catch(e=>toast(e.message))
-  refresh()
+  syncView()
   window.scrollTo(0,0)
 }
 async function submit(path,body={}){
@@ -206,6 +247,5 @@ $('prefs').onsubmit=async e=>{
   else alert('Could not save changes. Check the fields and try again.')
 }
 window.onhashchange=navigate
+document.addEventListener('visibilitychange',syncView)
 navigate()
-setInterval(refresh,2000)
-setInterval(()=>{if(page==='monitor')charts().catch(e=>toast(e.message))},30000)

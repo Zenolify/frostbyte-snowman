@@ -19,3 +19,5 @@ The single page uses #pet, #monitor and #developer. The old /developer/ link red
 The system sampler and diary worker are independent of the service monitor. The demo changes its own queue and never supplies readings to the service monitor. The monitor only exports aggregate counts for log matches and optional API activity. Keep raw logs, service secrets, paths and Docker environment variables out of responses.
 
 Run tests/browser.py from the repository root after installing Playwright and Chromium for the browser smoke test.
+
+Use `/api/state?view=pet`, `?view=monitor` or `?view=developer` for the active screen. Only the companion needs network rates, only Monitor requests Docker and peers, and only Developer loads event history and the daily report. A request with no view retains the full response. Inventory refreshes asynchronously, so the first result can show Checking. Peer summaries never trigger a second inventory request.

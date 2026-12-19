@@ -23,7 +23,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(PUBLIC), **kwargs)
 
     def send_json(self, payload, status=200):
-        body = json.dumps(payload).encode()
+        body = json.dumps(payload, separators=(',', ':'), ensure_ascii=False).encode('utf-8', 'replace')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
@@ -52,12 +52,17 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == '/api/state':
-            self.send_json({**self.pet.snapshot(), **self.pet.station.snapshot()})
+            view = parse_qs(urlsplit(self.path).query).get('view', ['all'])[0]
+            if view not in ('pet', 'monitor', 'developer', 'all'):
+                self.send_error(400)
+                return
+            if view in ('monitor', 'all'):
+                self.pet.station.request_inventory()
+            self.send_json({**self.pet.snapshot(), **self.pet.station.snapshot(view)})
         elif path == '/api/summary':
-            v = self.pet.snapshot()['vitals']
-            services = self.pet.station.snapshot()['services']
+            v = self.pet.current_vitals()
             self.send_json(dict(cpu=v['cpuPercent'], ram=v['memoryPercent'], disk=v['diskPercent'],
-                                services=sum(s['ok'] is True for s in services.values())))
+                                services=self.pet.station.healthy_count()))
         elif path == '/api/history':
             days = parse_qs(urlsplit(self.path).query).get('days', ['1'])[0]
             if days in ('1', '7', '30'):
@@ -66,7 +71,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_error(400)
         elif path == '/api/report':
             self.send_json(dict(summary=self.pet.station.report(), diagnostics=self.pet.diagnostics(),
-                                events=self.pet.station.snapshot()['events']))
+                                events=self.pet.station.snapshot('developer')['events']))
         elif path == '/api/diagnostics':
             self.send_json(self.pet.diagnostics())
         elif path == '/api/diagnostic-report':
@@ -121,15 +126,15 @@ def main():
     pet = Pet(Path(os.environ.get('FROSTBYTE_DATA_DIR', ROOT / '.data')))
     pet.station = Station(pet, integrations.config())
     with ThreadingHTTPServer((args.host, args.port), partial(Handler, pet=pet)) as server:
-        for target in (pet.sample_loop, pet.station.run, pet.station.pulse,
-                       pet.station.background, pet.station.inventory):
+        threading.Thread(target=pet.sample_loop, args=(pet.station.pulse,), daemon=True).start()
+        for target in (pet.station.run, pet.station.background):
             threading.Thread(target=target, daemon=True).start()
         threading.Thread(target=pet.note_loop, args=(args.note_interval,), daemon=True).start()
         if pet.trigger.key:
             threading.Thread(target=pet.trigger.run_loop, daemon=True).start()
         print(f'Frostbyte is listening at http://{args.host}:{server.server_port}', flush=True)
         try:
-            server.serve_forever()
+            server.serve_forever(poll_interval=2)
         except KeyboardInterrupt:
             pass
         finally:

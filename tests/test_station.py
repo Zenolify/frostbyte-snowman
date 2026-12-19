@@ -136,3 +136,60 @@ class HomeTests(unittest.TestCase):
         self.addCleanup(other.db.close)
         other.sample(self.pet.vitals, self.s.services, self.now)
         self.assertFalse(other.eligible('TV', self.now, False))
+
+    def test_inventory_is_on_demand_shared_and_expires(self):
+        with patch('station.threading.Thread') as worker, patch.object(io, 'containers', return_value={}):
+            self.sample(True)
+            self.s.snapshot('pet')
+            self.s.snapshot('developer')
+            worker.assert_not_called()
+            self.s.request_inventory()
+            self.s.request_inventory()
+            self.assertEqual(worker.call_count, 1)
+            self.s.inventory()
+            self.s.request_inventory()
+            self.assertEqual(worker.call_count, 1)
+            self.s._next_inventory = 0
+            self.s.request_inventory()
+            self.assertEqual(worker.call_count, 2)
+
+    def test_stopped_containers_skip_docker_stats(self):
+        with patch.object(io, 'docker', return_value='{"Names":"app","Status":"Exited","State":"exited"}') as cli:
+            self.assertEqual(io.containers()['app']['state'], 'exited')
+            self.assertEqual(cli.call_count, 1)
+
+    def test_idle_network_sampling_and_visible_companion(self):
+        with patch('station.time.monotonic') as clock, patch.object(host_metrics, 'network') as read:
+            read.side_effect = [(100, 100), (250, 400), (290, 420), (590, 720)]
+            for instant in range(100, 116):
+                clock.return_value = instant
+                self.s.pulse()
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(self.s.network, [10, 20])
+            self.s.snapshot('pet')
+            clock.return_value = 117
+            self.s.pulse()
+            self.assertEqual(self.s.network, [20, 10])
+            clock.return_value = 128
+            self.s.pulse()
+            self.assertEqual(read.call_count, 3)
+            clock.return_value = 132
+            self.s.pulse()
+            self.assertEqual(read.call_count, 4)
+
+    def test_view_data_and_history_work_are_bounded(self):
+        self.sample(True)
+        statements = []
+        self.s.db.set_trace_callback(statements.append)
+        self.assertNotIn('events', self.s.snapshot('pet'))
+        self.assertNotIn('containers', self.s.snapshot('developer'))
+        self.assertIn('containers', self.s.snapshot('monitor'))
+        self.assertEqual(self.s.healthy_count(), 1)
+        self.assertEqual(sum('FROM events' in q for q in statements), 1)
+        self.s.history(30)
+        self.s.history(30)
+        self.assertEqual(sum('avg(cpu)' in q for q in statements), 1)
+        self.sample(False)
+        self.assertEqual(self.s.history(30)['availability']['TV']['count'], 2)
+        self.assertEqual(sum('avg(cpu)' in q for q in statements), 2)
+        self.assertFalse(any('DELETE FROM' in q for q in statements))

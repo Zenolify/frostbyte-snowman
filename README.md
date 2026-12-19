@@ -20,7 +20,11 @@ Frostbyte listens on loopback only. It has no public or guest view and does not 
 
 ## Readings and integrations
 
-Host vitals update every second, network counters every two seconds, services roughly every 15 seconds and Docker inventory roughly every 20 seconds. Storage covers the volume containing the data directory. Network totals include non-loopback virtual interfaces, which can count the same traffic twice. Charts average samples in time buckets. Unobserved time is excluded from availability.
+Host vitals update every second and service checks run roughly every 15 seconds, even with the browser closed. Network counters update every 15 seconds while idle and every two seconds while the companion is visible. Docker inventory and peer summaries are fetched on demand by Monitor or a full state request, at most once a minute across tabs. Recovery uses fresh checks independently of this display cache.
+
+Hidden tabs stop polling and drawing. Companion refreshes every five seconds. Monitor refreshes its status every 15 seconds and history every minute. Developer uses five seconds normally and one second during the recovery demo. Switch **Weather** off for a static scene between interactions and status changes. Reduced motion also uses static rendering.
+
+Storage covers the volume containing the data directory. Network totals include non-loopback virtual interfaces, which can count the same traffic twice. Charts average samples in time buckets. Unobserved time is excluded from availability.
 
 All service checks connect to 127.0.0.1. Configure optional secrets as environment variables before starting. The app does not load .env files.
 

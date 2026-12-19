@@ -52,6 +52,13 @@ class Station:
         self.persist = True
         self.model = os.getenv('FROSTBYTE_OLLAMA_MODEL', '')
         self.last_check = 0
+        self._next_cleanup = 0
+        self._history_cache = {}
+        self._inventory_busy = False
+        self._next_inventory = 0
+        self._network_at = 0
+        self._network_previous = None
+        self._watch_until = 0
 
     def read(self, key, default):
         row = self.db.execute('SELECT v FROM state WHERE k=?', (key,)).fetchone()
@@ -179,8 +186,12 @@ class Station:
             self.db.execute('INSERT INTO samples VALUES (?,?,?,?,?,?,?)', (now, *values, *self.network, vitals['diskFree']))
             self.save('progress')
             self.save('incidents')
-            for table in ('samples', 'checks', 'events'):
-                self.db.execute('DELETE FROM ' + table + ' WHERE t < ?', (now - 30 * DAY,))
+            # Prune once per hour, keeping the 30-day query window exact.
+            if now >= self._next_cleanup or now < self._next_cleanup - 3600:
+                for table in ('samples', 'checks', 'events'):
+                    self.db.execute('DELETE FROM ' + table + ' WHERE t < ?', (now - 30 * DAY,))
+                self._next_cleanup = now + 3600
+            self._history_cache.clear()
             self.persist = True
 
     def history(self, days):
@@ -188,14 +199,26 @@ class Station:
             raise ValueError('Invalid history range')
         start = int(time.time()) - days * DAY
         with self.lock:
+            cached = self._history_cache.get(days)
+            if cached and 0 <= start - cached[0] < 15:
+                return cached[1]
             points = self.db.execute("""SELECT min(t),avg(cpu),avg(ram),avg(disk),avg(rx),avg(tx)
                 FROM samples WHERE t>=? GROUP BY CAST(t/? AS INTEGER) ORDER BY min(t)""",
                                      (start, days * 300)).fetchall()
-            checks = self.db.execute("""SELECT name,round(avg(ok)*100,2),count(*),round(avg(ms))
-                FROM checks WHERE t>=? GROUP BY name""", (start,)).fetchall()
-        return dict(points=points, availability={n: dict(percent=p, count=c, latency=m) for n, p, c, m in checks})
+            result = dict(points=points, availability=self._availability(start))
+            self._history_cache[days] = (start, result)
+            return result
 
-    def snapshot(self):
+    def _availability(self, start):
+        checks = self.db.execute("""SELECT name,round(avg(ok)*100,2),count(*),round(avg(ms))
+            FROM checks WHERE t>=? GROUP BY name""", (start,))
+        return {n: dict(percent=p, count=c, latency=m) for n, p, c, m in checks}
+
+    def healthy_count(self):
+        with self.lock:
+            return sum(item.get('ok') is True for item in self.services.values())
+
+    def snapshot(self, view='all'):
         with self.lock:
             services = {}
             for name, spec in self.specs.items():
@@ -203,12 +226,18 @@ class Station:
                                       policy=spec.get('policy', 'observe'), busy=name in self.busy,
                                       eligible=self.eligible(name, time.time(), True),
                                       incident=self.incidents.get(name, {}))
-            rows = self.db.execute('SELECT * FROM events ORDER BY rowid DESC LIMIT 80').fetchall()
-            return copy.deepcopy(dict(services=services, settings=self.settings, progress=self.progress,
-                                      alerts=self.alerts, docker=self.docker, containers=self.containers,
-                                      network=self.network, peers=self.peers, events=rows, daily=self.daily,
-                                      hats=HATS, model=bool(self.model), system=platform.system(),
-                                      lastCheck=self.last_check, persisted=self.persist))
+            data = dict(services=services, settings=self.settings, progress=self.progress,
+                        alerts=self.alerts, hats=HATS, system=platform.system(),
+                        lastCheck=self.last_check, persisted=self.persist)
+            if view in ('all', 'pet'):
+                self._watch_until = time.monotonic() + 10
+                data['network'] = self.network
+            if view in ('all', 'monitor'):
+                data.update(docker=self.docker, containers=self.containers, peers=self.peers)
+            if view in ('all', 'developer'):
+                rows = self.db.execute('SELECT * FROM events ORDER BY rowid DESC LIMIT 80').fetchall()
+                data.update(events=rows, daily=self.daily, model=bool(self.model))
+            return copy.deepcopy(data)
 
     def report(self, question=''):
         with self.lock:
@@ -217,8 +246,8 @@ class Station:
             first = self.db.execute('SELECT free FROM samples WHERE t>=? ORDER BY t LIMIT 1', (start,)).fetchone()
             recent = self.db.execute('SELECT name,title FROM events WHERE t>=? ORDER BY rowid DESC LIMIT 5',
                                      (start,)).fetchall()
-            checks = self.history(1)['availability']
-        now = self.pet.snapshot()['vitals']
+            checks = self._availability(start)
+        now = self.pet.current_vitals()
         labels = ('CPU', 'RAM', 'disk')
         summary = 'Last 24h peaks · ' + ', '.join(k + ' ' + (f'{v:g}%' if v is not None else 'n/a')
                                                   for k, v in zip(labels, peaks))
@@ -237,15 +266,20 @@ class Station:
         return summary
 
     def pulse(self):
-        previous = None
-        while not self.pet.stop.wait(2):
-            now, totals = time.monotonic(), host_metrics.network()
-            with self.lock:
-                if previous and totals:
-                    self.network = [max(0, round((v - b) / (now - previous[0]))) for v, b in zip(totals, previous[1])]
-                else:
-                    self.network = [None, None]
-            previous = (now, totals) if totals else None
+        # Piggyback on the existing host tick. Average idle traffic over the history interval.
+        now = time.monotonic()
+        interval = 2 if now < self._watch_until else 15
+        if self._network_at and now - self._network_at < interval:
+            return
+        totals = host_metrics.network()
+        with self.lock:
+            if self._network_previous and totals:
+                elapsed = now - self._network_at
+                self.network = [max(0, round((v - b) / elapsed))
+                                for v, b in zip(totals, self._network_previous)]
+            else:
+                self.network = [None, None]
+            self._network_at, self._network_previous = now, totals
 
     def background(self):
         while not self.pet.stop.is_set():
@@ -258,7 +292,7 @@ class Station:
                         self.save('daily')
                         self.event('Daily report', today, result, self.cfg.get('sendDaily') is True)
                 try:
-                    io.notify(self.outbox.get(timeout=3))
+                    io.notify(self.outbox.get(timeout=60 if self.daily else 3))
                 except queue.Empty:
                     continue
                 except Exception:
@@ -268,8 +302,22 @@ class Station:
                 self.persist = False
                 self.pet.stop.wait(10)
 
+    def request_inventory(self):
+        # One shared refresh for all Monitor tabs. Recovery always inspects its target directly.
+        with self.lock:
+            if self._inventory_busy or time.monotonic() < self._next_inventory:
+                return
+            self._inventory_busy = True
+            self.docker = 'Checking'
+        try:
+            threading.Thread(target=self.inventory, daemon=True).start()
+        except RuntimeError:
+            with self.lock:
+                self._inventory_busy = False
+                self.docker = 'Unavailable'
+
     def inventory(self):
-        while not self.pet.stop.is_set():
+        try:
             try:
                 rows, status = io.containers(), 'Connected'
             except Exception:
@@ -283,7 +331,10 @@ class Station:
                     peers[label] = None
             with self.lock:
                 self.peers, self.containers, self.docker = peers, rows, status
-            self.pet.stop.wait(20)
+        finally:
+            with self.lock:
+                self._inventory_busy = False
+                self._next_inventory = time.monotonic() + 60
 
     def review(self, name):
         with self.lock:
@@ -305,7 +356,7 @@ class Station:
             while not self.pet.stop.is_set():
                 readings = dict(zip(self.specs, pool.map(io.check, self.specs.values())))
                 try:
-                    self.sample(self.pet.snapshot()['vitals'], readings, int(time.time()))
+                    self.sample(self.pet.current_vitals(), readings, int(time.time()))
                     for name in readings:
                         with self.lock:
                             auto = self.eligible(name, time.time(), False)

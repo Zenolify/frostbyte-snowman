@@ -226,6 +226,10 @@ class Pet:
                 'demo': self.demo.snapshot(),
             }
 
+    def current_vitals(self):
+        with self.lock:
+            return self.vitals.copy()
+
     def start_demo(self):
         with self.lock:
             if not self.demo.pending:
@@ -260,6 +264,8 @@ class Pet:
                 return None
 
     def advance_demo(self, vitals):
+        if not self.demo.pending:
+            return
         before = self.demo.snapshot()['status']
         self.demo.advance(vitals)
         after = self.demo.snapshot()
@@ -306,7 +312,7 @@ class Pet:
             self.pokes += 1
             return self.pokes
 
-    def sample_loop(self):
+    def sample_loop(self, on_sample=None):
         while not self.stop.wait(1):
             vitals, self.previous_cpu = sample_vitals(self.data_dir, self.previous_cpu)
             with self.lock:
@@ -322,6 +328,8 @@ class Pet:
                     ])
                 self.advance_demo(vitals)
                 self.check_storage()
+            if on_sample is not None:
+                on_sample()
 
     def note_loop(self, interval):
         while not self.stop.wait(interval):
