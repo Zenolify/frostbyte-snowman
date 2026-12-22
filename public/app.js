@@ -43,6 +43,11 @@ function render() {
   byId('age-label').textContent = vitals.uptimeSource === 'server' ? 'Server age' : 'App age';
   byId('age').textContent = ageLabel(vitals.uptimeSeconds);
   byId('recovery').textContent = recovery.message;
+  const { ai, recap } = liveState;
+  byId('ai-line').hidden = !ai;
+  if (ai) byId('ai-line').textContent = `${ai.title}: ${ai.detail}`;
+  byId('recap-line').hidden = recap.status !== 'completed' || !recap.summary;
+  if (!byId('recap-line').hidden) byId('recap-line').textContent = `${recap.writer === 'model' ? 'AI recap' : 'Recap'}: ${recap.summary}`;
   poke.disabled = !connected;
   renderDemo(run);
 

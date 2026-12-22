@@ -19,9 +19,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.pet = pet
         super().__init__(*args, directory=str(PUBLIC), **kwargs)
 
-    def send_json(self, payload, status=200):
+    def send_json(self, payload, status=200, headers=()):
         body = json.dumps(payload).encode()
         self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
@@ -48,6 +50,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({'pokes': self.pet.poke()})
         elif path == '/api/demo':
             self.send_json(self.pet.start_demo())
+        elif path == '/api/burn':
+            wait = self.pet.start_burn()
+            if wait:
+                self.send_json({'error': 'Burn is running or cooling down', 'retryAfter': wait}, 429, [('Retry-After', str(wait))])
+            else:
+                self.send_json(self.pet.burn.snapshot())
         else:
             self.send_json({'error': 'Unknown API route'}, 404)
 

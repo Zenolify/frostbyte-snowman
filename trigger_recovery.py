@@ -23,22 +23,22 @@ class TriggerRecovery:
         self.lock = threading.Lock()
         self.work = queue.Queue(maxsize=1)
         self.state = {'status': 'ready' if self.key else 'disabled', 'source': None,
-                      'runId': None, 'summary': None, 'message': None}
+                      'runId': None, 'summary': None, 'writer': None, 'message': None}
 
     def snapshot(self):
         with self.lock:
             return self.state.copy()
 
-    def enqueue(self, source, reports):
+    def enqueue(self, source, reports, actions=()):
         with self.lock:
             if not self.key or self.state['status'] in ACTIVE:
                 return
             if source == 'simulation' and (not self.allow_demo or self.demo_sent):
                 return
-            self.work.put_nowait((str(uuid4()), {'source': source, 'reports': reports}))
+            self.work.put_nowait((str(uuid4()), {'source': source, 'reports': reports, 'actions': list(actions)}))
             if source == 'simulation':
                 self.demo_sent = True
-            self.state.update(status='queued', source=source, runId=None, summary=None, message=None)
+            self.state.update(status='queued', source=source, runId=None, summary=None, writer=None, message=None)
 
     def update(self, **values):
         with self.lock:
@@ -76,7 +76,9 @@ class TriggerRecovery:
             if status == 'COMPLETED':
                 output = run.get('output')
                 summary = output.get('summary') if isinstance(output, dict) else None
-                self.update(status='completed', summary=summary[:500] if isinstance(summary, str) else None)
+                writer = output.get('writer') if isinstance(output, dict) else None
+                self.update(status='completed', summary=summary[:500] if isinstance(summary, str) else None,
+                            writer=writer if writer in ('model', 'template') else None)
                 return
             if status in FAILED:
                 self.update(status='failed', message=f'Trigger.dev run ended with status {status}.')
