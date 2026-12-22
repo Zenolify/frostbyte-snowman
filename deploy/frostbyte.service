@@ -1,0 +1,13 @@
+[Unit]
+Description=Frostbyte server health dashboard
+After=network.target
+
+[Service]
+WorkingDirectory=%h/frostbyte-snowman
+EnvironmentFile=-%h/.config/frostbyte/environment
+ExecStart=/usr/bin/python3 server.py --host 0.0.0.0 --port 8000 --note-interval 10
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=default.target
