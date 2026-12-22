@@ -1,64 +1,183 @@
-# Frostbyte · Home companion
+# FrostByte
 
-A private Windows or Linux server monitor with a pixel companion. The Python app runs locally with no required accounts, packages or cloud workers.
+Your home server, with a little personality.
 
-## Start on the server
+FrostByte is a lightweight, self-hosted dashboard for Windows and Linux. It monitors your computer and the services running on it, keeps a history of their health, and gives you a pixel-art companion that reacts when something changes.
 
-1. Install Python 3.10 or later. Extract or clone this branch on the computer you want to monitor.
-2. On Windows, double-click **Start-FrostByte.cmd**. On Linux, run `python3 server.py`. Leave the process running.
-3. Open [Frostbyte](http://127.0.0.1:8000) on that computer. The default checks expect Immich on 2283 and Jellyfin on 8096. Missing services will show failures.
-4. To change the checks, copy [home.example.json](home.example.json) to `home.json`, remove unused entries, set your actual local ports and restart. Use `{"services":{}}` for host-only monitoring. The sample uses placeholder names and a placeholder domain.
+No cloud account, subscription or extra Python packages are required. Everything runs on your own server.
 
-Frostbyte listens on loopback only. It has no public or guest view and does not authenticate local users. Use it on a trusted computer. Keep its port private. For a remote session, use a trusted SSH tunnel forwarding the same port on both ends. The dashboard rejects forwarded HTTP headers and mismatched hosts. The Caddy check monitors a separate site, without publishing this dashboard.
+## Get started in a few minutes
 
-## Explore
+### Windows (recommended for a Windows home server)
 
-- **Companion** shows a winter snowman, spring fox, summer penguin, autumn cat or neon robot. Pet the character, change daylight and particles or enter full screen. Your browser's local hour sets automatic light. Weather is decorative. The character reacts to resource pressure, failures, recovery, low overnight load and supported media activity.
-- **Customise** saves the name, scene, accessory, CPU/RAM/disk thresholds and electricity inputs locally. Earn 1 XP per healthy minute and 5 XP after a confirmed recovery following a container action. The first greeting badge and pet counter reset on app restart.
-- **Monitor** charts 24 hours, 7 days or 30 days, with successful check percentages, latency, Docker resource readings and optional peers. The power estimate uses average watts × 168 hours ÷ 1,000 × pence per kWh ÷ 100. Enter a measured average for a meaningful estimate.
-- **Developer** shows incidents, service policies, local reports, recovery controls, the diary worker and its separate overload simulation. Download diagnostics locally and review the contents before sharing. Use the current report for fresh figures. The daily report is a snapshot at the first check of each local calendar day and initially has little history.
+1. Install Python 3.10 or newer from [python.org](https://www.python.org/downloads/) if it is not already installed.
+2. [Download FrostByte](https://github.com/Zenolify/frostbyte-snowman/archive/refs/heads/main.zip) and extract the ZIP to a folder on the **server computer**, not your everyday laptop.
+3. Double-click `Start-FrostByte.cmd`.
+4. Keep the terminal open and visit **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in a browser on the server.
 
-## Readings and integrations
+You can also clone the repository with Git and run `py -3 server.py` from its folder.
 
-Host vitals update every second and service checks run roughly every 15 seconds, even with the browser closed. Network counters update every 15 seconds while idle and every two seconds while the companion is visible. Docker inventory and peer summaries are fetched on demand by Monitor or a full state request, at most once a minute across tabs. Recovery uses fresh checks independently of this display cache.
+### Linux
 
-Hidden tabs stop polling and drawing. Companion refreshes every five seconds. Monitor checks for pending inventory every two seconds, then refreshes its status every 15 seconds and history every minute. Developer uses five seconds normally and one second during the recovery demo. The companion starts with **Motion off**. It redraws on a change of scene, mood, accessory or hour and when you pet it. Click **Motion off** to enable low-frame-rate weather and character animation for the current page. The browser’s reduced motion preference keeps the scene static.
+```sh
+git clone https://github.com/Zenolify/frostbyte-snowman.git
+cd frostbyte-snowman
+python3 server.py
+```
 
-Storage covers the volume containing the data directory. Network totals include non-loopback virtual interfaces, which can count the same traffic twice. Charts average samples in time buckets. Unobserved time is excluded from availability.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) on the server, or use the private remote-access instructions below.
 
-All service checks connect to 127.0.0.1. Configure optional secrets as environment variables before starting. The app does not load .env files.
+FrostByte keeps collecting readings while the browser is closed, as long as its Python process is running. Closing the terminal stops the application. It does not install itself as a Windows service or start automatically at boot.
 
-| Integration | Setup |
+## What you can see
+
+| View | What it does |
 | --- | --- |
-| Immich | /api/server/ping. IMMICH_API_KEY adds asset totals and storage. Set jobsPath for a compatible job-count endpoint. New assets are the positive difference between consecutive totals. |
-| Jellyfin | /health. JELLYFIN_API_KEY adds playing sessions and transcode counts. |
-| Nextcloud | /status.php. NEXTCLOUD_AUTH is username and app password separated by a colon for quota usage. Optional syncStatusFile points to JSON written by your sync client or script, e.g. `{"updated":1797000000,"failures":0}` with Unix seconds. |
-| Caddy site | Set domain, HTTPS port and path. Checks the local TLS certificate and HTTP response, with a warning at 14 days. This cannot measure public internet reachability. |
-| Tinsel FM | /api/health on port 3000 by default in the example. Shows app availability and Spotify client configuration. Playback is private to Tinsel FM. |
-| Other HTTP | Set kind to http and specify port and path. Successful responses or redirects count as available. |
-| Other servers | Run Frostbyte on a distinct port such as 8101 on the other server. Forward local port 8101 to its loopback port 8101 over a trusted connection. Add `"peers":{"Studio":8101}` at the top level. Only the summary is polled. A tunnel to the full app is privileged. |
-| Docker | Install the Docker CLI with access to the intended local engine. The app uses the current Docker context. Inventory works without recovery permissions in home.json. |
-| Discord | FROSTBYTE_DISCORD holds a discord.com webhook URL. Sends alert changes, incident and recovery messages. Set sendDaily to true to include the daily report. Leave unset to keep messages local. |
-| Local AI | FROSTBYTE_OLLAMA_MODEL names an installed model served by Ollama at 127.0.0.1 port 11434. Receives a summary and your question. It cannot take server actions. If unavailable, the report uses recorded metrics. |
+| **Companion** | A reactive snowman, fox, penguin, cat or robot, with custom scenes and accessories |
+| **Monitor** | Host resource usage, service health, response latency, history, Docker readings and optional peer summaries |
+| **Customise** | Change appearance, alert thresholds and electricity-cost inputs |
+| **Developer** | View incidents, diagnostics, recovery controls, daily reports and the separate recovery simulation |
 
-Only use API keys for trusted local ports. Optional metric errors do not count as service outages. The original optional diary integration uses FROSTBYTE_LLM_BASE_URL, FROSTBYTE_LLM_MODEL and optionally FROSTBYTE_LLM_API_KEY. Enabling it sends aggregate vitals to that endpoint. See [legacy integrations](docs/sponsor-setup.md) for optional Trigger.dev recaps.
+The Monitor view shows history over 24 hours, 7 days or 30 days. History builds up after you start FrostByte, so the first launch will not contain a month's worth of data.
 
-## Recovery rules
+## Access your server information remotely
 
-The default policy is **observe**. A failed check never provides a container name or command. Only an explicit container binding in the local configuration can enable an action. Do not enable recovery for databases, storage or intentionally stopped services.
+FrostByte is private by design. It listens only on the server's loopback address (`127.0.0.1`), not on your LAN or the public internet.
 
-| Policy | After three consecutive failures |
+### Option 1: Remote Desktop (easiest on Windows)
+
+Connect to your server using your existing, trusted Remote Desktop setup. On the server's desktop, open the browser and go to [http://127.0.0.1:8000](http://127.0.0.1:8000). This requires no changes to FrostByte.
+
+### Option 2: SSH tunnel (use your own laptop's browser)
+
+If your server already has a securely configured SSH server, and your laptop can reach it through your private network or a trusted VPN, open a terminal on your laptop:
+
+```sh
+ssh -N -L 8000:127.0.0.1:8000 username@server-address
+```
+
+Replace `username` and `server-address` with your server's SSH account and reachable private address or hostname. Keep the SSH session open, then visit [http://127.0.0.1:8000](http://127.0.0.1:8000) in your laptop's browser. Closing the tunnel disconnects remote access without stopping FrostByte on the server.
+
+Use the same port on both ends of the tunnel. If port 8000 is occupied, start FrostByte with `--port 8100` and change both tunnel ports and the browser URL to 8100.
+
+**Important:** FrostByte has no built-in login and assumes that anyone who can reach its port is trusted. Do not forward port 8000 on your router, publish it through a reverse proxy or expose it directly through a public domain. It rejects forwarded HTTP headers and unexpected hostnames. Use your existing private access method instead.
+
+## Add your services
+
+FrostByte checks Immich (port 2283) and Jellyfin (port 8096) by default.
+
+To customise what it monitors:
+
+1. Copy [home.example.json](home.example.json) to `home.json` in the same FrostByte folder.
+2. Remove any services you don't run and change ports where necessary.
+3. Restart FrostByte.
+
+For a simple Immich and Jellyfin setup, your `home.json` can contain:
+
+```json
+{
+  "services": {
+    "Immich": {
+      "kind": "immich",
+      "port": 2283
+    },
+    "Jellyfin": {
+      "kind": "jellyfin",
+      "port": 8096
+    }
+  }
+}
+```
+
+For host monitoring only, use `{"services": {}}`.
+
+All service checks connect to the same host at `127.0.0.1`. API keys are optional and should be supplied through environment variables, not committed to Git. FrostByte does not load `.env` files.
+
+### Supported integrations
+
+| Integration | Configuration and additional readings |
 | --- | --- |
-| observe | Record an incident. For a configured container, inspect state and count error-like lines in the last 60 log lines. |
-| approve | Also offer a confirmation button to start a stopped container or restart a running one. Active sessions could be interrupted. |
-| auto | Also permit automatic start of a created or exited container. A running container requires explicit review. |
+| Immich | `/api/server/ping`; optional `IMMICH_API_KEY` for asset and storage totals; optional `jobsPath` for compatible job-count endpoints |
+| Jellyfin | `/health`; optional `JELLYFIN_API_KEY` for playback sessions and transcodes |
+| Nextcloud | `/status.php`; optional `NEXTCLOUD_AUTH` (username:app-password) for quota; optional `syncStatusFile` for sync status |
+| Caddy | Set your site's domain, local HTTPS port and path to check the TLS certificate and response; warns at 14 days to expiry |
+| Tinsel FM | `/api/health`; checks availability and Spotify client configuration, not private playback |
+| Other HTTP service | Set `kind` to `http` with the local port and path; successful responses and redirects count as available |
+| Docker | Install the Docker CLI and configure access to the intended local engine; inventory needs no recovery policy |
+| Discord | Optional `FROSTBYTE_DISCORD` webhook URL for alerts and incidents; set `sendDaily` to true for daily reports |
+| Local AI | Optional `FROSTBYTE_OLLAMA_MODEL` for an installed Ollama model on loopback port 11434; it can answer questions but cannot execute actions |
+| Other servers | Run FrostByte on another host, establish a trusted tunnel to its distinct port, and add e.g. `"peers":{"Studio":8101}` to your local configuration |
 
-A fresh probe runs before the action. The monitor limits attempts to two per incident with a five-minute cooldown. Two consecutive passing checks close an incident. After restarting Frostbyte, three fresh failures are required again. Switch back to observe before planned maintenance. The dashboard does not offer arbitrary commands, host reboot or media cleanup.
+A Caddy check measures the site locally; it does not prove availability from the public internet. Optional metric errors do not count as service outages. For Nextcloud sync reports, a compatible script can write JSON such as `{"updated":1797000000,"failures":0}` (Unix seconds).
 
-The separate diary worker pauses at two CPU samples of at least 80% and resumes after three at or below 55%. User alert thresholds are independent of this policy. At 90% disk usage, only expired simulation reports are eligible for storage cleanup.
+## How automatic recovery works
 
-## Local data and tests
+FrostByte starts in **observe** mode. It records issues without restarting your containers.
 
-The default .data directory holds the five most recent diary entries, cached simulation reports and a SQLite database. Samples, service checks and event history roll off after 30 days. Settings, progress, latest daily report and incident budgets persist. Use FROSTBYTE_DATA_DIR and FROSTBYTE_CONFIG to override local paths. Keep data, secrets and config outside public/.
+An explicit local container binding is required before a service can be eligible for recovery.
 
-Run `python -m unittest discover -s tests -v`. The CI workflow also runs a disposable Chromium session on Linux. See the [browser contract](docs/frontend-handoff.md) for endpoints and test instructions.
+| Policy | After three failed checks |
+| --- | --- |
+| `observe` | Record an incident; inspect a configured container's state and count error-like lines in its last 60 log lines |
+| `approve` | Offer a confirmation button to start a stopped container or restart a running one |
+| `auto` | Allow automatic start of a created or exited container; running containers still require approval |
+
+Recovery requires a fresh probe, is limited to two attempts per incident, and has a five-minute cooldown. Two consecutive passing checks close an incident. Restarting FrostByte requires three fresh failures before attempting recovery again.
+
+Do not enable recovery for databases, storage or intentionally stopped services. Restarting a service could interrupt users. Switch back to observe before planned maintenance. FrostByte does not offer arbitrary shell commands, host reboot or media cleanup.
+
+The separate diary worker pauses after two CPU readings of at least 80% and resumes after three readings at or below 55%. The simulation uses an isolated queue; it does not create a real server overload. At 90% disk usage, only expired simulation reports are eligible for cleanup.
+
+## Make it yours
+
+Choose a seasonal scene, accessory, name, daylight setting and particles. The companion reacts to resource pressure, service failures, recovery, quiet overnight periods and supported media activity. Earn XP for healthy minutes and confirmed recovery. The first greeting badge and pet counter reset when the application restarts.
+
+Enter your measured average power draw and electricity tariff for a weekly estimate:
+
+`average watts × 168 ÷ 1,000 × pence per kWh ÷ 100`
+
+This is an estimate, not a power-meter reading.
+
+### Lightweight monitoring
+
+- Host vitals update every second; service probes roughly every 15 seconds.
+- Network counters update every 15 seconds while idle and every two seconds while the companion is visible.
+- Docker inventory and peer summaries load on demand, cached for up to a minute across tabs.
+- Hidden browser tabs stop polling and drawing. Motion is off by default and reduced-motion preferences are respected.
+- The companion refreshes every five seconds; Monitor refreshes status every 15 seconds and history every minute; Developer normally refreshes every five seconds (one second during the simulation).
+
+Storage readings cover the data directory's volume. Network totals include non-loopback virtual interfaces and can double-count traffic. Charts average samples into time buckets and exclude unobserved time from availability.
+
+## Your data
+
+FrostByte stores its SQLite database and recent diary notes in `.data/` by default. Sample, check and event history rolls off after 30 days. Settings, progress, the latest daily report and incident budgets persist.
+
+- Set `FROSTBYTE_DATA_DIR` to change the data directory.
+- Set `FROSTBYTE_CONFIG` to use a different configuration file.
+- Keep data, configuration and secrets outside `public/`.
+- The daily report is a snapshot at the first check of each local calendar day. Use the current report for fresh readings.
+
+The optional original AI diary uses `FROSTBYTE_LLM_BASE_URL`, `FROSTBYTE_LLM_MODEL` and optionally `FROSTBYTE_LLM_API_KEY`. Enabling it sends aggregate readings to the configured endpoint. Optional Discord and external AI integrations are not required for local operation. Review diagnostic downloads before sharing them.
+
+## Troubleshooting
+
+| Problem | What to try |
+| --- | --- |
+| The launcher closes or Python is not found | Install Python 3.10+ and run the launcher from a terminal to see the error |
+| The page does not open | Confirm FrostByte is running and that port 8000 is available |
+| Immich or Jellyfin shows offline | Verify the service is running on the same server and check its configured port |
+| I cannot open the dashboard from another device | Use Remote Desktop or the SSH tunnel described above; direct LAN access is not supported |
+| There is no history yet | Leave FrostByte running to collect readings |
+| Docker does not appear | Check that the Docker CLI can access your intended local engine |
+
+## Development
+
+Run the automated tests from the repository folder:
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+CI also runs a disposable Chromium session. See the [browser and API handoff](docs/frontend-handoff.md) and the [optional legacy sponsor integrations](docs/sponsor-setup.md).
+
+FrostByte began as a Christmas hackathon project and evolved into a private home-server companion.
