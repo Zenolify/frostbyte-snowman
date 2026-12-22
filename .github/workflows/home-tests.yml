@@ -1,0 +1,31 @@
+name: Home companion tests
+on:
+  push:
+    branches: [feature/home-companion]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests -v
+      - run: node --check public/app.js
+      - if: hashFiles('public/scene.js') != ''
+        run: node --check public/scene.js
+      - if: runner.os == 'Linux' && hashFiles('tests/browser.py') != ''
+        run: |
+          python -m pip install playwright
+          python -m playwright install chromium
+          python tests/browser.py
