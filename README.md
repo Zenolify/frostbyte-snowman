@@ -118,6 +118,10 @@ On Windows, open **Monitor** for C: and D: capacity and per-physical-disk read a
 
 See [Windows verification and check examples](docs/monitoring.md) for drive mapping, the optional `driveHealth` flag, daily maintenance windows, outage durations and heartbeat files. Checks remain local and use the existing polling cycle.
 
+### Optional read-only MCP
+
+A separate, authenticated [MCP server](docs/mcp.md) can share a short-lived summary with compatible local assistants. It is off by default. The dashboard needs no extra packages and never starts the MCP process. The server provides one tool, `get_health`, with no controls or arbitrary inputs. It does not connect a ChatGPT account.
+
 ## How automatic recovery works
 
 FrostByte starts in **observe** mode. It records issues without restarting your containers.

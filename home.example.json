@@ -1,5 +1,6 @@
 {
   "driveHealth": false,
+  "exportMcpHealth": false,
   "services": {
     "Immich": {
       "kind": "immich",

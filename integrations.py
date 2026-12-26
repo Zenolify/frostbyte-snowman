@@ -24,8 +24,9 @@ HTTP_CONTENT_LIMIT = 65536
 def config():
     path = Path(os.environ.get('FROSTBYTE_CONFIG', Path(__file__).with_name('home.json')))
     cfg = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else DEFAULT
-    if type(cfg.get('driveHealth', False)) is not bool:
-        raise ValueError('driveHealth must be a boolean')
+    for option in ('driveHealth', 'exportMcpHealth'):
+        if type(cfg.get(option, False)) is not bool:
+            raise ValueError(f'{option} must be a boolean')
     names = set()
     for group in ('services', 'peers'):
         for name, spec in cfg.get(group, {}).items():

@@ -12,6 +12,7 @@ from datetime import date
 
 import checks
 import drives
+import health_cache
 import host_metrics
 import integrations as io
 
@@ -189,6 +190,7 @@ class Station:
                 self.save('incidents')
 
     def sample(self, vitals, readings, now, volumes=None):
+        health = None
         with self.lock, self.db:
             self.last_check = now
             if volumes is not None:
@@ -240,6 +242,14 @@ class Station:
                 self._next_cleanup = now + 3600
             self._history_cache.clear()
             self.persist = True
+            if self.cfg.get('exportMcpHealth') is True:
+                try:
+                    health = health_cache.snapshot(now, vitals, self.drives, self.specs,
+                                                   self.services, self.incidents)
+                except (AttributeError, TypeError, ValueError):
+                    pass  # Keep monitoring while a previous cache expires.
+        if health is not None:
+            health_cache.write_health(self.pet.data_dir, health)
 
     def history(self, days):
         if days not in (1, 7, 30):
