@@ -21,3 +21,7 @@ The system sampler and diary worker are independent of the service monitor. The 
 Run tests/browser.py from the repository root after installing Playwright and Chromium for the browser smoke test.
 
 Use `/api/state?view=pet`, `?view=monitor` or `?view=developer` for the active screen. Only the companion needs network rates, only Monitor requests Docker and peers, and only Developer loads event history and the daily report. A request with no view retains the full response. Inventory refreshes asynchronously, so the first result can show Checking. Peer summaries never trigger a second inventory request.
+
+Monitor and full state add `drives` on the existing polling cycle. Windows keys are `C:` and `D:`. Fields are `total` and `free` in bytes, physical `disk` number, `readBps` and `writeBps` in bytes per second, and opt-in `temperatureC` and `failurePredicted`. Missing measurements are null. Other platforms return an empty object.
+
+Each service can have a daily `maintenanceWindow`. A scheduled pause has `maintenance: true` and `ok: null`. A failed TLS or Nextcloud check can still set `maintenance: true` with `ok: false` to prevent recovery. Heartbeat activity contains only `ageSeconds` when known. `incident.outageSeconds` and `incident.lastOutageSeconds` count observed time as described in [monitoring](monitoring.md).
