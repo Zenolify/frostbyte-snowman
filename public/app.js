@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id)
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>'&#'+ch.charCodeAt(0)+';')
 const pct=n=>n==null?'—':Number(n).toFixed(1).replace(/\.0$/,'')+'%'
 const bytes=n=>n==null?'—':n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.round(n/1000)+' KB'
+const rate=n=>n<1000?n+' B/s':bytes(n)+'/s'
 const age=n=>n>=86400?Math.floor(n/86400)+'d '+Math.floor(n/3600%24)+'h':n>=3600?Math.floor(n/3600)+'h '+Math.floor(n/60%60)+'m':Math.floor(n/60)+'m '+Math.floor(n%60)+'s'
 const time=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
 const row=(title,info,end='')=>'<div class="row"><div><b>'+esc(title)+'</b><div class="sub">'+esc(info)+'</div></div>'+end+'</div>'
@@ -47,10 +48,40 @@ function details(item){
     if(k==='spotifyConfigured')info.push(v?'Spotify configured':'Spotify setup needed')
     if(k==='storageBytes')info.push(bytes(v)+' used')
     if(k==='lastSync')info.push('Last sync '+new Date(v*1000).toLocaleString())
+    if(k==='ageSeconds')info.push('Heartbeat age '+age(v))
     if(k==='jobsUnavailable')info.push('Job stats unavailable')
     if(labels[k])info.push(v+' '+labels[k])
   }
   return info.join(' · ')
+}
+function serviceStatus(item){
+  if(item.maintenance && item.ok==null)return tag('Maintenance')
+  if(item.ok==null)return tag('Waiting')
+  return item.ok?tag('Online','good'):tag('Failed','bad')
+}
+function serviceDetails(item){
+  const {outageSeconds,lastOutageSeconds}=item.incident
+  const info=[details(item)]
+  if(item.ok===false && outageSeconds!=null)info.push('Observed outage '+age(outageSeconds))
+  if(item.maintenance && item.ok==null && outageSeconds>0)info.push('Observed outage before pause '+age(outageSeconds))
+  if(lastOutageSeconds!=null)info.push('Last observed outage '+age(lastOutageSeconds))
+  if(item.maintenanceWindow)info.push('Daily maintenance '+item.maintenanceWindow+' server time')
+  return info.join(' · ')
+}
+function driveRow(letter,drive){
+  if(drive.total==null || drive.free==null)return row(letter,'Fixed volume unavailable')
+  const info=[bytes(drive.free)+' free of '+bytes(drive.total)]
+  if(drive.disk!=null)info.push('Physical disk '+drive.disk)
+  if(drive.readBps!=null && drive.writeBps!=null){
+    info.push('Read '+rate(drive.readBps),'Write '+rate(drive.writeBps))
+  }else info.push('Physical disk I/O unavailable')
+  if('temperatureC' in drive)info.push(drive.temperatureC==null?'Temperature unavailable':drive.temperatureC+' °C')
+  if('failurePredicted' in drive){
+    const prediction=drive.failurePredicted
+    info.push(prediction==null?'Failure prediction unavailable':prediction?'Failure predicted':'No failure predicted')
+  }
+  const used=drive.total>0?tag(pct(100*(drive.total-drive.free)/drive.total)+' used',drive.failurePredicted?'bad':''):''
+  return row(letter,info.join(' · '),used)
 }
 function render(){
   const s=state,v=s.vitals,o=s.settings,p=s.progress,services=Object.entries(s.services)
@@ -76,13 +107,18 @@ function render(){
     const metrics=[['Processor',v.cpuPercent,'CPU'],['Memory',v.memoryPercent,bytes(v.memoryTotal)+' total'],['Storage',v.diskPercent,bytes(v.diskFree)+' free']]
     $('cards').innerHTML=metrics.map(([n,value,sub])=>'<article><small>'+n.toUpperCase()+'</small><div class="metric">'+pct(value)+'</div><div class="track"><i style="width:'+(value||0)+'%"></i></div><div class="sub">'+sub+'</div></article>').join('')+
       '<article><small>NETWORK</small><div class="metric">↓ '+bytes(s.network[0])+'/s</div><div class="sub">↑ '+bytes(s.network[1])+'/s · All interfaces</div></article>'
-    update('services',services.map(([n,i])=>row(n,details(i),tag(i.ok==null?'Waiting':i.ok?'Online':'Failed',i.ok==null?'':i.ok?'good':'bad'))).join('')||'<p>No checks configured.</p>')
+    update('services',services.map(([n,i])=>row(n,details(i),serviceStatus(i))).join('')||'<p>No checks configured.</p>')
     update('notes',s.notes.map(i=>'<div class="row"><span>'+esc(i.text)+'</span><time>'+time(i.time)+'</time></div>').join(''))
     $('pokes').textContent=s.pokes+(s.pokes===1?' pet':' pets')
     $('streak').textContent=age(p.streak)+' healthy'
     update('medals',[['First hello',s.pokes],['One hour healthy',p.streak>=3600],['First rescue',p.rescues],['100 XP',p.xp>=100]].map(([title,won])=>tag((won?'✓ ':'')+title,won?'won':'')).join(''))
   }
   if(page==='monitor'){
+    $('windows-storage').hidden=s.system!=='Windows'
+    if(s.system==='Windows'){
+      update('drives',Object.entries(s.drives||{}).map(([letter,drive])=>driveRow(letter,drive)).join('')||'<p>Drive readings unavailable.</p>')
+    }
+    update('checks',services.map(([n,i])=>row(n,serviceDetails(i),serviceStatus(i))).join('')||'<p>No checks configured.</p>')
     $('docker').textContent=s.docker
     update('containers',Object.entries(s.containers).map(([n,i])=>row(n,[i.status,i.cpu&&'CPU '+i.cpu,i.memory&&'RAM '+i.memory,i.network&&'Net '+i.network].filter(Boolean).join(' · '),tag(i.state,i.state==='running'?'good':''))).join('')||'<p>No container readings.</p>')
     update('peers',Object.entries(s.peers).map(([n,i])=>row(n,i?'CPU '+pct(i.cpu)+' · RAM '+pct(i.ram)+' · Disk '+pct(i.disk)+' · '+i.services+' online':'Unavailable')).join('')||'<p>Add local forwarded ports in home.json to monitor other servers.</p>')

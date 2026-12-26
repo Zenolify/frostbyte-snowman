@@ -4,25 +4,37 @@ import http.client
 import json
 import os
 import re
+import socket
 import ssl
 import subprocess
 import time
 from pathlib import Path
+from threading import Timer
 from urllib.parse import urlsplit
+
+import checks
 
 DEFAULT = {'services': {
     'Immich': {'kind': 'immich', 'port': 2283},
     'Jellyfin': {'kind': 'jellyfin', 'port': 8096}}}
+HTTP_CHECK_TIMEOUT = 3
+HTTP_CONTENT_LIMIT = 65536
 
 
 def config():
     path = Path(os.environ.get('FROSTBYTE_CONFIG', Path(__file__).with_name('home.json')))
     cfg = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else DEFAULT
+    if type(cfg.get('driveHealth', False)) is not bool:
+        raise ValueError('driveHealth must be a boolean')
     names = set()
     for group in ('services', 'peers'):
         for name, spec in cfg.get(group, {}).items():
             if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,39}', name):
                 raise ValueError('Invalid label')
+            if group == 'services':
+                checks.validate(spec)
+                if spec.get('kind') == 'heartbeat':
+                    continue
             port = spec if group == 'peers' else spec['port']
             if type(port) is not int or not 0 < port < 65536:
                 raise ValueError('Invalid local port')
@@ -80,18 +92,85 @@ def activity(kind, port, spec):
     return values
 
 
+def http_check(port, path, spec):
+    deadline = time.monotonic() + HTTP_CHECK_TIMEOUT
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=HTTP_CHECK_TIMEOUT)
+    try:
+        conn.connect()
+        sock = conn.sock
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False, 'HTTP check timed out'
+
+        # A socket timeout applies per read. Shut down the socket when the total
+        # deadline expires, including while http.client is parsing headers.
+        def expire():
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        timer = Timer(remaining, expire)
+        timer.daemon = True
+        timer.start()
+        try:
+            conn.request('GET', path, headers={'Connection': 'close'})
+            with conn.getresponse() as response:
+                result = _http_check_result(response, spec, deadline)
+            return (False, 'HTTP check timed out') if time.monotonic() >= deadline else result
+        except (OSError, http.client.HTTPException):
+            if time.monotonic() >= deadline:
+                return False, 'HTTP check timed out'
+            raise
+        finally:
+            timer.cancel()
+    finally:
+        conn.close()
+
+
+def _http_check_result(response, spec, deadline):
+    status = response.status
+    if not 200 <= status < 400 or spec.get('status', status) != status:
+        return False, f'Unexpected HTTP {status}'
+    if 'contains' not in spec:
+        return True, f'HTTP {status}'
+    marker = spec['contains'].encode()
+    data = bytearray()
+    while len(data) < HTTP_CONTENT_LIMIT and time.monotonic() < deadline:
+        chunk = response.read1(HTTP_CONTENT_LIMIT - len(data))
+        if not chunk:
+            break
+        search_from = max(0, len(data) - len(marker) + 1)
+        data.extend(chunk)
+        if data.find(marker, search_from) >= 0:
+            return True, 'Content matched'
+    return False, 'Expected content missing'
+
+
 def check(spec):
-    kind, port = spec.get('kind', 'http'), spec['port']
+    if checks.scheduled(spec, time.time()):
+        return checks.paused()
+    kind, port = spec.get('kind', 'http'), spec.get('port')
     paths = {'jellyfin': '/health', 'immich': '/api/server/ping', 'nextcloud': '/status.php',
              'tinsel': '/api/health'}
     path = spec.get('path', paths.get(kind, '/'))
     started = time.monotonic()
     item = dict(kind=kind, ok=False, ms=None, activity={}, detail='Check failed')
     try:
+        if kind == 'heartbeat':
+            item['ok'], item['detail'], item['activity'] = checks.heartbeat(spec)
+            return item
+        if kind in ('tcp', 'http'):
+            if kind == 'tcp':
+                with socket.create_connection(('127.0.0.1', port), timeout=3):
+                    item.update(ok=True, detail='TCP reachable')
+            else:
+                item['ok'], item['detail'] = http_check(port, path, spec)
+            item['ms'] = round(1000 * (time.monotonic() - started))
+            return item
         if kind == 'caddy':
             # Connect to the local reverse proxy while validating the actual site name.
             conn = http.client.HTTPSConnection(spec['domain'], port, timeout=4)
-            import socket
             conn._create_connection = lambda *args, **kw: socket.create_connection(('127.0.0.1', port), 4)
             try:
                 conn.connect()
