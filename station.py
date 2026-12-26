@@ -10,6 +10,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
+import checks
+import drives
+import health_cache
 import host_metrics
 import integrations as io
 
@@ -24,6 +27,8 @@ class Station:
         self.pet = pet
         self.cfg = cfg
         self.specs = cfg.get('services', {})
+        self.drive_sampler = drives.Drives(cfg.get('driveHealth', False))
+        self.drives = {}
         self.lock = threading.RLock()
         self.outbox = queue.Queue(maxsize=50)
         self.db = sqlite3.connect(pet.data_dir / 'monitor.sqlite3', check_same_thread=False)
@@ -42,7 +47,7 @@ class Station:
         self.incidents = self.read('incidents', {})
         # Keep the retry budget across restarts, but always require fresh evidence.
         for incident in self.incidents.values():
-            incident.update(fails=0, good=0)
+            incident.update(fails=0, good=0, observedAt=None)
         self.daily = self.read('daily', None)
         self.services, self.peers, self.containers = {}, {}, {}
         self.busy = set()
@@ -92,6 +97,18 @@ class Station:
 
     def observe(self, name, item, now):
         inc = self.incidents.setdefault(name, dict(fails=0, good=0, attempts=0, until=0, since=0))
+        if item['ok'] is None:
+            # Pause observation, never reset the incident's action budget.
+            inc.update(good=0, fails=0, observedAt=None)
+            return
+        previous = inc.get('observedAt')
+        if previous is not None and not inc['good'] and 0 < now - previous <= 90:
+            inc['outageSeconds'] = inc.get('outageSeconds', 0) + now - previous
+        inc.setdefault('outageSeconds', 0)
+        inc['observedAt'] = now
+        if item['ok'] and (inc['fails'] or inc.get('outageSeconds')):
+            inc['lastOutageSeconds'] = inc.get('outageSeconds', 0)
+            inc['outageSeconds'] = 0
         inc['good'] = inc['good'] + 1 if item['ok'] else 0
         inc['fails'] = 0 if item['ok'] else inc['fails'] + 1
         if not inc['since'] and inc['fails'] >= 3:
@@ -102,16 +119,17 @@ class Station:
             if inc.get('acted'):
                 self.progress['rescues'] += 1
                 self.progress['xp'] += 5
-            self.event(name, 'Back online', f"Two checks passed · {now - inc['since']}s since alert", True)
+            self.event(name, 'Back online', f"Two checks passed · {inc.get('lastOutageSeconds', 0)}s observed outage", True)
             inc.update(since=0, attempts=0, acted=False, blocked=False)
 
     def eligible(self, name, now, manual):
         spec = self.specs.get(name, {})
         inc = self.incidents.get(name, {})
         return bool(spec.get('container') and spec.get('policy') in (('auto', 'approve') if manual else ('auto',))
+                    and not checks.scheduled(spec, now)
                     and self.persist and name in self.services and not self.services[name].get('maintenance')
                     and inc.get('since') and inc['fails'] >= 3 and inc['attempts'] < 2
-                    and now >= inc['until'] and now - self.last_check < 90
+                    and now >= inc['until'] and 0 <= now - self.last_check < 90
                     and (manual or not inc.get('blocked')) and name not in self.busy)
 
     def recover(self, name, manual=False):
@@ -121,13 +139,24 @@ class Station:
                 raise ValueError('Recovery unavailable. Check the policy, failures and cooldown.')
             target = self.specs[name]['container']
             inc = self.incidents[name]
-            inc.update(review=False, attempts=inc['attempts'] + 1, until=now + 300)
+            prior_attempts, prior_until = inc['attempts'], inc['until']
+            inc.update(review=False, attempts=prior_attempts + 1, until=now + 300)
             self.save('incidents')
             self.busy.add(name)
+
+        def cancelled():
+            # Called under the station lock if a scheduled pause prevented action.
+            if inc['since'] and inc['attempts'] == prior_attempts + 1:
+                inc.update(attempts=prior_attempts, until=prior_until)
+            self.event(name, 'Action cancelled', 'Check paused or unavailable.')
+            return 'Check paused. No action taken.'
+
         try:
             status, logs = io.inspect(target)
             with self.lock, self.db:
                 self.event(name, 'Container ' + status, logs)
+                if checks.scheduled(self.specs[name], time.time()) or self.services[name].get('ok') is None:
+                    return cancelled()
                 if status not in ('exited', 'created') and not (manual and status == 'running'):
                     inc.update(blocked=True, attempts=inc['attempts'] - 1, until=0)
                     self.event(name, 'Automatic action skipped', 'Review the container before intervening.', True)
@@ -135,10 +164,16 @@ class Station:
                 if not inc['since'] or inc['fails'] < 3 or self.services[name].get('maintenance'):
                     return 'Check status changed. No action taken.'
             fresh = io.check(self.specs[name])
-            if fresh['ok'] or fresh.get('maintenance'):
-                with self.lock, self.db:
-                    self.event(name, 'Action cancelled', 'Fresh probe passed or service is in maintenance.')
-                return 'Probe changed before action. No change.'
+            with self.lock, self.db:
+                current = time.time()
+                if (checks.scheduled(self.specs[name], current) or fresh.get('ok') is None
+                        or self.services[name].get('ok') is None):
+                    return cancelled()
+                if (fresh['ok'] or fresh.get('maintenance') or not self.persist
+                        or inc['fails'] < 3 or self.services[name].get('maintenance')
+                        or not 0 <= current - self.last_check < 90):
+                    self.event(name, 'Action cancelled', 'Fresh evidence no longer supports recovery.')
+                    return 'Check status changed. No action taken.'
             verb = 'restart' if status == 'running' else 'start'
             io.docker(verb, target)
             with self.lock, self.db:
@@ -154,14 +189,28 @@ class Station:
                 self.busy.discard(name)
                 self.save('incidents')
 
-    def sample(self, vitals, readings, now):
+    def sample(self, vitals, readings, now, volumes=None):
+        health = None
         with self.lock, self.db:
             self.last_check = now
+            if volumes is not None:
+                self.drives = volumes
             values = [vitals[k] for k in ('cpuPercent', 'memoryPercent', 'diskPercent')]
             alerts = [k.upper() for k, v in zip(('cpu', 'ram', 'disk'), values)
                       if v is not None and v >= self.settings[k]]
+            for letter, drive in self.drives.items():
+                if drive.get('failurePredicted'):
+                    alerts.append(letter + ' drive failure predicted')
             for name, item in readings.items():
+                if checks.scheduled(self.specs[name], now):
+                    item = readings[name] = checks.paused()
                 self.observe(name, item, now)
+                if item['ok'] is None:
+                    # Skipping an observation cannot establish that a prior warning cleared.
+                    for suffix in (' failed jobs', ' sync errors', ' certificate expires soon'):
+                        if name + suffix in self.alerts:
+                            alerts.append(name + suffix)
+                    continue
                 self.db.execute('INSERT INTO checks VALUES (?,?,?,?)', (now, name, item['ok'], item['ms']))
                 activity = item['activity']
                 prior = self.services.get(name, {}).get('activity', {})
@@ -193,6 +242,14 @@ class Station:
                 self._next_cleanup = now + 3600
             self._history_cache.clear()
             self.persist = True
+            if self.cfg.get('exportMcpHealth') is True:
+                try:
+                    health = health_cache.snapshot(now, vitals, self.drives, self.specs,
+                                                   self.services, self.incidents)
+                except (AttributeError, TypeError, ValueError):
+                    pass  # Keep monitoring while a previous cache expires.
+        if health is not None:
+            health_cache.write_health(self.pet.data_dir, health)
 
     def history(self, days):
         if days not in (1, 7, 30):
@@ -224,6 +281,7 @@ class Station:
             for name, spec in self.specs.items():
                 services[name] = dict(self.services.get(name, dict(ok=None, detail='Checking', activity={})),
                                       policy=spec.get('policy', 'observe'), busy=name in self.busy,
+                                      maintenanceWindow=spec.get('maintenance'),
                                       eligible=self.eligible(name, time.time(), True),
                                       incident=self.incidents.get(name, {}))
             data = dict(services=services, settings=self.settings, progress=self.progress,
@@ -233,7 +291,7 @@ class Station:
                 self._watch_until = time.monotonic() + 10
                 data['network'] = self.network
             if view in ('all', 'monitor'):
-                data.update(docker=self.docker, containers=self.containers, peers=self.peers)
+                data.update(drives=self.drives, docker=self.docker, containers=self.containers, peers=self.peers)
             if view in ('all', 'developer'):
                 rows = self.db.execute('SELECT * FROM events ORDER BY rowid DESC LIMIT 80').fetchall()
                 data.update(events=rows, daily=self.daily, model=bool(self.model))
@@ -344,7 +402,8 @@ class Station:
         with self.lock:
             inc = self.incidents[name]
             target = self.specs[name].get('container')
-            if not target or not inc.get('review') or not inc['since']:
+            if (not target or not inc.get('review') or not inc['since'] or inc['fails'] < 3
+                    or checks.scheduled(self.specs[name], time.time())):
                 return
             inc['review'] = False
         try:
@@ -358,9 +417,14 @@ class Station:
     def run(self):
         with ThreadPoolExecutor(max_workers=6) as pool:
             while not self.pet.stop.is_set():
+                try:
+                    volumes = self.drive_sampler.read()
+                except Exception:
+                    # A missing Windows API or driver must never stop service monitoring.
+                    volumes = {}
                 readings = dict(zip(self.specs, pool.map(io.check, self.specs.values())))
                 try:
-                    self.sample(self.pet.current_vitals(), readings, int(time.time()))
+                    self.sample(self.pet.current_vitals(), readings, int(time.time()), volumes)
                     for name in readings:
                         with self.lock:
                             auto = self.eligible(name, time.time(), False)

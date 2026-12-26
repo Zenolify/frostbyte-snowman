@@ -102,13 +102,25 @@ All service checks connect to the same host at `127.0.0.1`. API keys are optiona
 | Nextcloud | `/status.php`; optional `NEXTCLOUD_AUTH` (username:app-password) for quota; optional `syncStatusFile` for sync status |
 | Caddy | Set your site's domain, local HTTPS port and path to check the TLS certificate and response; warns at 14 days to expiry |
 | Tinsel FM | `/api/health`; checks availability and Spotify client configuration, not private playback |
-| Other HTTP service | Set `kind` to `http` with the local port and path; successful responses and redirects count as available |
+| HTTP | Check a local path, optionally require an exact status and a UTF-8 content marker |
+| TCP | Test whether a local port accepts connections |
+| Heartbeat | Check the age of a small local JSON timestamp from an existing job |
 | Docker | Install the Docker CLI and configure access to the intended local engine; inventory needs no recovery policy |
 | Discord | Optional `FROSTBYTE_DISCORD` webhook URL for alerts and incidents; set `sendDaily` to true for daily reports |
 | Local AI | Optional `FROSTBYTE_OLLAMA_MODEL` for an installed Ollama model on loopback port 11434; it can answer questions but cannot execute actions |
 | Other servers | Run FrostByte on another host, establish a trusted tunnel to its distinct port, and add e.g. `"peers":{"Studio":8101}` to your local configuration |
 
 A Caddy check measures the site locally; it does not prove availability from the public internet. Optional metric errors do not count as service outages. For Nextcloud sync reports, a compatible script can write JSON such as `{"updated":1797000000,"failures":0}` (Unix seconds).
+
+### Monitor disks and custom checks
+
+On Windows, open **Monitor** for C: and D: capacity and per-physical-disk read and write rates. Wait for two checks to see rates. Optional temperature and failure prediction are off by default.
+
+See [Windows verification and check examples](docs/monitoring.md) for drive mapping, the optional `driveHealth` flag, daily maintenance windows, outage durations and heartbeat files. Checks remain local and use the existing polling cycle.
+
+### Optional read-only MCP
+
+A separate, authenticated [MCP server](docs/mcp.md) can share a short-lived summary with compatible local assistants. It is off by default. The dashboard needs no extra packages and never starts the MCP process. The server provides one tool, `get_health`, with no controls or arbitrary inputs. It does not connect a ChatGPT account.
 
 ## How automatic recovery works
 
@@ -146,7 +158,7 @@ This is an estimate, not a power-meter reading.
 - Hidden browser tabs stop polling and drawing. Motion is off by default and reduced-motion preferences are respected.
 - The companion refreshes every five seconds; Monitor refreshes status every 15 seconds and history every minute; Developer normally refreshes every five seconds (one second during the simulation).
 
-Storage readings cover the data directory's volume. Network totals include non-loopback virtual interfaces and can double-count traffic. Charts average samples into time buckets and exclude unobserved time from availability.
+The companion, history charts, disk threshold and report cleanup still use the data directory's volume. Network totals include non-loopback virtual interfaces and can double-count traffic. Charts average samples into time buckets and exclude unobserved time from availability.
 
 ## Your data
 
