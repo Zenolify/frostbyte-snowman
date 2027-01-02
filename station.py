@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from datetime import date
 
 import checks
+from chart_history import History, availability
 import drives
 import health_cache
 import host_metrics
@@ -144,7 +145,7 @@ class Station:
         self.restart_days = self.read('restart_days', {})
         self.last_healthy = {}
         self.scheduled = {n for n,s in self.specs.items() if s.get('restartAt')}
-        self._history_cache = {}
+        self._history = History()
         self._uptime_cache = None
         self._inventory_busy = False
         self._next_inventory = 0
@@ -436,14 +437,15 @@ class Station:
                                         (now, number, disk.get('temperatureC'), disk.get('failurePredicted')))
                 self._next_sensors = now + 300
             # Prune once per hour, respecting the configured history window.
-            if now >= self._next_cleanup or now < self._next_cleanup - 3600:
+            cleanup = now >= self._next_cleanup or now < self._next_cleanup - 3600
+            if cleanup:
                 for table in ('samples', 'checks', 'events', 'drive_history'):
                     self.db.execute('DELETE FROM ' + table + ' WHERE t < ?', (now - self.cfg.get('retentionDays', 30) * DAY,))
                 from incident_timeline import prune
                 prune(self.db, now - self.cfg.get('retentionDays', 30) * DAY)
                 self.db.execute('PRAGMA optimize')
                 self._next_cleanup = now + 3600
-            self._history_cache.clear()
+            self._history.invalidate(now, pruned=cleanup)
             self.persist = True
             if self.cfg.get('exportMcpHealth') is True:
                 try:
@@ -478,32 +480,9 @@ class Station:
                         alerts=self.advisories.snapshot(now))
 
     def history(self, days):
-        if days not in (1, 7, 30, '5m', '15m', '1h'):
-            raise ValueError('Invalid history range')
-        seconds, bucket = {'5m': (300, 1), '15m': (900, 1), '1h': (3600, 15),
-                           1: (DAY, 300), 7: (7*DAY, 2100), 30: (30*DAY, 9000)}[days]
-        start = int(time.time()) - seconds
         with self.lock:
-            cached = self._history_cache.get(days)
-            if cached and 0 <= start - cached[0] < 15:
-                return cached[1]
-            points = self.db.execute("""SELECT min(t),avg(cpu),avg(ram),avg(disk),avg(rx),avg(tx)
-                FROM samples WHERE t>=? GROUP BY CAST(t/? AS INTEGER) ORDER BY min(t)""",
-                                     (start, bucket)).fetchall()
-            max_gap = max(45, self.cfg.get('serviceIntervalSeconds', 15) * 1.5)
-            result = dict(points=points, availability=self._availability(start), maxGap=max_gap,
-                          insights=insights.summary(self.db, start, seconds, max_gap))
-            if self.drive_sampler.sensors:
-                result['driveHistory'] = self.db.execute("""
-                    SELECT disk,max(temp),avg(temp),sum(predicted),count(predicted),count(*)
-                    FROM drive_history WHERE t>=? GROUP BY disk ORDER BY disk LIMIT 32""", (start,)).fetchall()
-            self._history_cache[days] = (start, result)
-            return result
-
-    def _availability(self, start):
-        checks = self.db.execute("""SELECT name,round(avg(ok)*100,2),count(*),round(avg(ms))
-            FROM checks WHERE t>=? GROUP BY name""", (start,))
-        return {n: dict(percent=p, count=c, latency=m) for n, p, c, m in checks}
+            return self._history.read(self.db, days, self.cfg.get('serviceIntervalSeconds', 15),
+                                      self.drive_sampler.sensors)
 
     def healthy_count(self):
         with self.lock:
@@ -579,7 +558,7 @@ class Station:
             first = self.db.execute('SELECT free FROM samples WHERE t>=? AND free IS NOT NULL ORDER BY t LIMIT 1', (start,)).fetchone()
             recent = self.db.execute('SELECT name,title FROM events WHERE t>=? ORDER BY rowid DESC LIMIT 5',
                                      (start,)).fetchall()
-            checks = self._availability(start)
+            checks = availability(self.db, start)
         now = self.pet.current_vitals()
         labels = ('CPU', 'RAM', 'disk')
         summary = 'Last 24h peaks · ' + ', '.join(k + ' ' + (f'{v:g}%' if v is not None else 'n/a')

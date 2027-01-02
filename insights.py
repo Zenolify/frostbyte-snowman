@@ -10,7 +10,13 @@ from pathlib import Path
 DAY = 86400
 
 
-def summary(db, start, seconds, max_gap=45):
+def disk_hours(db, start, stop):
+    return db.execute("""SELECT avg(t),avg(free) FROM samples
+        WHERE t>=? AND t<? AND free>=0 GROUP BY CAST(t/3600 AS INTEGER) ORDER BY min(t)""",
+                      (start, stop)).fetchall()
+
+
+def summary(db, start, seconds, max_gap=45, *, hours=None):
     # Integrate sampled B/s only across adjacent observations. Outages are gaps.
     rows = db.execute("""WITH ticks AS (
         SELECT t,cpu,rx,tx,t-lag(t) OVER (ORDER BY t) AS dt FROM samples WHERE t BETWEEN ? AND ?)
@@ -31,9 +37,8 @@ def summary(db, start, seconds, max_gap=45):
             FROM samples s WHERE t>=? AND t<?""", (t, t+seconds)).fetchone()
     # Estimate the data volume trend from hourly means over the last week.
     end = start+seconds
-    hours = db.execute("""SELECT avg(t),avg(free) FROM samples
-        WHERE t BETWEEN ? AND ? AND free>=0 GROUP BY CAST(t/3600 AS INTEGER) ORDER BY min(t)""",
-                       (end-7*DAY, end)).fetchall()
+    if hours is None:
+        hours = disk_hours(db, end - 7 * DAY, end + 1)
     if len(hours) >= 24 and hours[-1][0]-hours[0][0] >= DAY and end-hours[-1][0] <= 3600:
         x = sum(t for t, _ in hours)/len(hours)
         y = sum(f for _, f in hours)/len(hours)
