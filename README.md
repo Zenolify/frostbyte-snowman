@@ -147,4 +147,4 @@ SSH forwarding appears local to ServerByte. Leave the admin password unset for v
 
 Choose **Exit ServerByte**, or press **Ctrl+C** in console mode. If you imported a task, disable it, end its running instance and delete only that ServerByte task. Open setup and choose **Uninstall…** to remove its unchanged startup export. Archive the portable folder with your configuration, backups and `.data/` intact. [Full removal and rollback instructions](docs/setup.md#stop-or-uninstall) cover custom paths.
 
-The wizard uses local detection hints. Actual drive mapping, Docker permissions, login startup and private routing still need verification on your machine. See [Windows checks](docs/setup.md#windows-verification), [security and limits](docs/hardening.md) and the [developer guide](AGENTS.md).
+The wizard uses local detection hints. Actual drive mapping, Docker permissions, login startup and private routing still need verification on your machine. See [Windows checks](docs/setup.md#windows-verification), [security and limits](docs/hardening.md) and the [developer guide](docs/developer-guide.md). See [AGENTS.md](AGENTS.md) for repository rules.
