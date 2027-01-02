@@ -486,6 +486,9 @@ class Station:
                 sensors=self.drive_sampler.sensors,
             )
 
+    def _dashboard_uptime(self):
+        return self._history.dashboard_uptime(self.db, self.specs)
+
     def healthy_count(self):
         with self.lock:
             return sum(item.get('ok') is True for item in self.services.values())
@@ -518,7 +521,7 @@ class Station:
                 data['peers'] = self.peers
                 if dashboard_uptime:
                     try:
-                        histories = self._history.dashboard_uptime(self.db, self.specs)
+                        histories = self._dashboard_uptime()
                     except sqlite3.Error:
                         # Keep current readings available if optional history is unreadable.
                         histories = {}
