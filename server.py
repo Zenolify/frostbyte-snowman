@@ -402,39 +402,17 @@ class Handler(SimpleHTTPRequestHandler):
         if category == 'overview' and self.command == 'GET':
             return self.send_json({'categories': [key for key in management_access.CATEGORIES
                                                   if management_access.allowed(self, key)]})
-        station = self.pet.station
         try:
             body = self.json_object() if self.command == 'POST' else None
             with management_access.guard(self, category) as allowed:
                 if not allowed:
                     raise PermissionError
+                # Keep authorization and dispatch together so a revocation cannot
+                # race an action. Read the request body before taking the lock.
                 if body is None:
-                    if category == 'security':
-                        result = management_access.snapshot(self)
-                    elif category == 'maintenance':
-                        result = management_schedule.snapshot(station)
-                    elif category == 'domains':
-                        result = management_schedule.domains(station)
-                    elif category == 'services':
-                        result = station.managed_services.snapshot()
-                    else:
-                        result = station.managed_docker.snapshot()
+                    result = self._management_snapshot(category)
                 else:
-                    if category == 'domains':
-                        raise PermissionError
-                    if body.get('confirm') is not True and not (
-                            category == 'docker' and body.get('action') == 'logs'):
-                        raise ValueError
-                    with station._transaction():
-                        station.event('Administration', 'Management request', category)
-                    if category == 'security':
-                        result = management_access.act(self, body)
-                    elif category == 'maintenance':
-                        result = management_schedule.change(station, body)
-                    elif category == 'services':
-                        result = station.managed_services.act(body)
-                    else:
-                        result = station.managed_docker.act(body)
+                    result = self._management_action(category, body)
         except PermissionError:
             return self.send_json({'error': 'Management access denied.'}, 403)
         except (TypeError, KeyError, ValueError, RecursionError, OverflowError):
@@ -442,6 +420,37 @@ class Handler(SimpleHTTPRequestHandler):
         except (OSError, RuntimeError, sqlite3.Error):
             return self.send_json({'error': 'Management unavailable. Check local status before retrying.'}, 503)
         self.send_json(result)
+
+    def _management_snapshot(self, category):
+        station = self.pet.station
+        if category == 'security':
+            return management_access.snapshot(self)
+        if category == 'maintenance':
+            return management_schedule.snapshot(station)
+        if category == 'domains':
+            return management_schedule.domains(station)
+        if category == 'services':
+            return station.managed_services.snapshot()
+        if category == 'docker':
+            return station.managed_docker.snapshot()
+        raise PermissionError
+
+    def _management_action(self, category, body):
+        station = self.pet.station
+        actions = {
+            'security': lambda: management_access.act(self, body),
+            'maintenance': lambda: management_schedule.change(station, body),
+            'services': lambda: station.managed_services.act(body),
+            'docker': lambda: station.managed_docker.act(body),
+        }
+        if category not in actions:
+            raise PermissionError
+        reading_logs = category == 'docker' and body.get('action') == 'logs'
+        if not reading_logs and body.get('confirm') is not True:
+            raise ValueError('Explicit confirmation required')
+        with station._transaction():
+            station.event('Administration', 'Management request', category)
+        return actions[category]()
 
     def account_request(self):
         store = self.access.accounts
@@ -524,7 +533,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'error': 'Incident history unavailable.'}, 503)
             return self.send_json(result)
         elif path.startswith('/api/manage/'):
-            return self.management_request(path[12:])
+            return self.management_request(path.removeprefix('/api/manage/'))
         elif path == '/api/application-history':
             from application_history import history
             try:
@@ -657,7 +666,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'error': 'Incident annotations unavailable.'}, 503)
             return self.send_json(result)
         if path.startswith('/api/manage/'):
-            return self.management_request(path[12:])
+            return self.management_request(path.removeprefix('/api/manage/'))
         if path == '/api/remote-access':
             tools = getattr(self.server, 'admin_tools', None)
             if self.private or self.viewer or self.service_mode or tools is None:

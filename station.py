@@ -146,7 +146,6 @@ class Station:
         self.last_healthy = {}
         self.scheduled = {n for n,s in self.specs.items() if s.get('restartAt')}
         self._history = History()
-        self._uptime_cache = None
         self._inventory_busy = False
         self._next_inventory = 0
         self._network_at = 0
@@ -481,32 +480,15 @@ class Station:
 
     def history(self, days):
         with self.lock:
-            return self._history.read(self.db, days, self.cfg.get('serviceIntervalSeconds', 15),
-                                      self.drive_sampler.sensors)
+            return self._history.read(
+                self.db, days,
+                interval=self.cfg.get('serviceIntervalSeconds', 15),
+                sensors=self.drive_sampler.sensors,
+            )
 
     def healthy_count(self):
         with self.lock:
             return sum(item.get('ok') is True for item in self.services.values())
-
-    def _dashboard_uptime(self):
-        names = tuple(self.specs)[:32]
-        if not names:
-            return {}
-        now = time.monotonic()
-        end = int(time.time())
-        cached = self._uptime_cache
-        if cached and names == cached[0] and 0 <= now - cached[1] < 300 and end >= cached[2]:
-            return cached[3]
-        start = end - DAY
-        histories = {name: dict(start=start, buckets=[None] * 24) for name in names}
-        placeholders = ','.join('?' for _ in names)
-        rows = self.db.execute(f"""SELECT name, (t - ?) / 3600 AS bucket, SUM(ok), COUNT(*)
-            FROM checks WHERE t >= ? AND t < ? AND name IN ({placeholders}) AND ok IN (0, 1)
-            GROUP BY name, bucket""", (start, start, end, *names))
-        for name, bucket, passed, total in rows:
-            histories[name]['buckets'][bucket] = [passed, total]
-        self._uptime_cache = (names, now, end, histories)
-        return histories
 
     def snapshot(self, view='all', *, dashboard_uptime=False):
         with self.lock:
@@ -536,7 +518,7 @@ class Station:
                 data['peers'] = self.peers
                 if dashboard_uptime:
                     try:
-                        histories = self._dashboard_uptime()
+                        histories = self._history.dashboard_uptime(self.db, self.specs)
                     except sqlite3.Error:
                         # Keep current readings available if optional history is unreadable.
                         histories = {}
